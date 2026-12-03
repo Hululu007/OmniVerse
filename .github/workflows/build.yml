@@ -1,0 +1,237 @@
+name: Build OmniVerse (iOS IPA, Android APK, Windows ZIP)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+permissions:
+  contents: write
+
+env:
+  APP_DISPLAY_VERSION: '0.1.00'
+  APP_SEMVER: '0.1.0'
+
+jobs:
+  analyze_and_test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test test/models_test.dart test/drm_detector_test.dart test/maccms_parser_test.dart test/kazumi_rule_test.dart
+      - name: Install CJK font and render responsive UI preview screenshots
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-noto-cjk
+          flutter test --update-goldens test/ui_preview_test.dart
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OmniVerse-UI-Previews
+          path: test/goldens/*.png
+
+  build_android:
+    needs: analyze_and_test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+      - run: flutter pub get
+      - name: Patch Android plugins for AGP 9 & SDK 36
+        run: |
+          find ~/.pub-cache -path "*/flutter_inappwebview_android*/android/build.gradle" -exec sed -i 's/proguard-android\.txt/proguard-android-optimize.txt/g' {} +
+          find ~/.pub-cache -path "*/file_picker*/android/build.gradle" -exec sed -i -E 's/compileSdk(Version)?[[:space:]]*=?[[:space:]]*34/compileSdk 36/g' {} +
+      - name: Build Android APK
+        run: |
+          APP_BUILD="${{ github.run_number }}"
+          flutter build apk --release \
+            --build-name="${{ env.APP_SEMVER }}" \
+            --build-number="$APP_BUILD" \
+            --dart-define="APP_VERSION=${{ env.APP_DISPLAY_VERSION }}" \
+            --dart-define="APP_BUILD=$APP_BUILD"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OmniVerse-Android-APK
+          path: build/app/outputs/flutter-apk/app-release.apk
+
+  build_ios_unsigned:
+    needs: analyze_and_test
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+      - run: flutter pub get
+      - name: Build iOS (unsigned)
+        run: |
+          APP_BUILD="${{ github.run_number }}"
+          flutter build ios --release --no-codesign \
+            --build-name="${{ env.APP_SEMVER }}" \
+            --build-number="$APP_BUILD" \
+            --dart-define="APP_VERSION=${{ env.APP_DISPLAY_VERSION }}" \
+            --dart-define="APP_BUILD=$APP_BUILD"
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p Payload
+          cp -r build/ios/iphoneos/Runner.app Payload/
+          zip -r OmniVerse-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OmniVerse-iOS-Unsigned-IPA
+          path: OmniVerse-unsigned.ipa
+
+  build_windows:
+    needs: analyze_and_test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+      - run: flutter pub get
+      - name: Build Windows Release
+        shell: pwsh
+        run: |
+          $buildNum = "${{ github.run_number }}"
+          flutter build windows --release `
+            --build-name="${{ env.APP_SEMVER }}" `
+            --build-number="$buildNum" `
+            --dart-define="APP_VERSION=${{ env.APP_DISPLAY_VERSION }}" `
+            --dart-define="APP_BUILD=$buildNum"
+          Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath OmniVerse-Windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OmniVerse-Windows-ZIP
+          path: OmniVerse-Windows-x64.zip
+
+  publish_release:
+    needs: [ build_android, build_ios_unsigned, build_windows ]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 10
+      - uses: actions/download-artifact@v4
+        with:
+          name: OmniVerse-Android-APK
+          path: release_files
+      - uses: actions/download-artifact@v4
+        with:
+          name: OmniVerse-iOS-Unsigned-IPA
+          path: release_files
+      - uses: actions/download-artifact@v4
+        with:
+          name: OmniVerse-Windows-ZIP
+          path: release_files
+      - uses: actions/download-artifact@v4
+        with:
+          name: OmniVerse-UI-Previews
+          path: release_files
+      - run: mv release_files/app-release.apk release_files/OmniVerse-Android.apk
+      - name: Generate AltStore / GBox / ESign Software Source (apps.json)
+        env:
+          REPO: ${{ github.repository }}
+          RUN_NUM: ${{ github.run_number }}
+          VERSION: ${{ env.APP_DISPLAY_VERSION }}
+        run: |
+          python3 - << 'PY'
+          import datetime, json, os, subprocess
+
+          repo = os.environ["REPO"]
+          run_num = int(os.environ["RUN_NUM"])
+          version = os.environ["VERSION"]
+          now_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          ipa_path = "release_files/OmniVerse-unsigned.ipa"
+          ipa_size = os.path.getsize(ipa_path) if os.path.exists(ipa_path) else 0
+
+          try:
+              log = subprocess.check_output(
+                  ["git", "log", "-n", "5", "--pretty=format:- %s"],
+                  text=True,
+              ).strip()
+          except Exception:
+              log = "- 自动构建最新跨平台版本"
+
+          base_dl = f"https://github.com/{repo}/releases/download/latest"
+          ipa_url = f"{base_dl}/OmniVerse-unsigned.ipa"
+          apk_url = f"{base_dl}/OmniVerse-Android.apk"
+          win_url = f"{base_dl}/OmniVerse-Windows-x64.zip"
+          feed_url = f"{base_dl}/apps.json"
+
+          app_entry = {
+              "name": "OmniVerse",
+              "bundleIdentifier": "dev.omniverse.hub",
+              "developerName": "OmniVerse",
+              "iconURL": f"{base_dl}/app_icon.png",
+              "subtitle": "影视 / 动漫 / 漫画 / 小说四合一跨平台泛娱乐中枢",
+              "version": version,
+              "buildNumber": run_num,
+              "versionDate": now_iso,
+              "versionDescription": log,
+              "downloadURL": ipa_url,
+              "androidDownloadURL": apk_url,
+              "windowsDownloadURL": win_url,
+              "localizedDescription": "集正经影视、追番动漫、漫画与轻小说于一体的跨平台客户端，支持多源聚合、官方影院模式、弹幕与超分辨率。",
+              "size": ipa_size,
+              "versions": [
+                  {
+                      "version": version,
+                      "buildVersion": str(run_num),
+                      "date": now_iso,
+                      "localizedDescription": log,
+                      "downloadURL": ipa_url,
+                      "size": ipa_size,
+                  }
+              ],
+          }
+
+          source = {
+              "name": "OmniVerse 软件源",
+              "identifier": "dev.omniverse.repo",
+              "subtitle": "GitHub Actions 自动构建更新源（支持全能签 / 轻松签 / AltStore）",
+              "sourceURL": feed_url,
+              "apps": [app_entry],
+          }
+
+          with open("release_files/apps.json", "w", encoding="utf-8") as f:
+              json.dump(source, f, ensure_ascii=False, indent=2)
+          PY
+      - name: Publish to GitHub Release (latest)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: OmniVerse v${{ env.APP_DISPLAY_VERSION }} (build ${{ github.run_number }})
+          body: |
+            自动构建的四平台安装包（`v${{ env.APP_DISPLAY_VERSION }}`，build `${{ github.run_number }}`）：
+            - `OmniVerse-unsigned.ipa`：iPhone / iPad 未签名安装包（Bundle ID: `dev.omniverse.hub`，可与旧版共存）
+            - `OmniVerse-Android.apk`：Android 安装包
+            - `OmniVerse-Windows-x64.zip`：Windows 免安装便携包
+            - `apps.json`：全能签 / 轻松签 / AltStore 软件源订阅文件
+
+            全能签软件源地址：
+            `https://github.com/${{ github.repository }}/releases/download/latest/apps.json`
+
+            ### 本次版本三端界面预览
+            | 手机端 (390×844) | 平板端 (1024×1366) | Windows 桌面端 (1600×900) |
+            | :---: | :---: | :---: |
+            | ![Phone](https://github.com/${{ github.repository }}/releases/download/latest/preview_1_phone_discover.png) | ![Tablet](https://github.com/${{ github.repository }}/releases/download/latest/preview_2_tablet_discover.png) | ![Desktop](https://github.com/${{ github.repository }}/releases/download/latest/preview_3_desktop_discover.png) |
+          files: |
+            release_files/OmniVerse-unsigned.ipa
+            release_files/OmniVerse-Android.apk
+            release_files/OmniVerse-Windows-x64.zip
+            release_files/apps.json
+            assets/branding/app_icon.png
+            release_files/preview_1_phone_discover.png
+            release_files/preview_2_tablet_discover.png
+            release_files/preview_3_desktop_discover.png
+          make_latest: true
