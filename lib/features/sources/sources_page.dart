@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:dio/dio.dart';
 import 'package:file_picker/file_picker.dart';
@@ -8,15 +9,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/models/media_channel.dart';
 import '../../core/models/source_config.dart';
 import '../../core/providers/app_providers.dart';
-import '../../core/sources/book_rule/book_rule_adapter.dart';
-import '../../core/sources/kazumi/kazumi_adapter.dart';
 import '../../core/sources/private/emby_adapter.dart';
 import '../../core/sources/private/webdav_adapter.dart';
+import '../../core/sources/store/local_rule_importer.dart';
 import '../../core/sources/store/rule_repo_client.dart';
 import '../../core/theme/omni_theme.dart';
 import '../../core/widgets/glass_components.dart';
 import '../comic/comic_reader_page.dart';
 import '../novel/novel_reader_page.dart';
+import '../player/native_player_page.dart';
 import 'rule_store_page.dart';
 
 /// 源中心：规则仓库（扩展商店）、自定义视频源、粘贴/订阅导入网页解析规则，
@@ -142,7 +143,8 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
         );
   }
 
-  /// 网页解析规则导入：支持粘贴单个 / 批量 JSON，也支持订阅 URL 一键拉取
+  /// 网页解析规则导入：支持粘贴单个 / 批量 JSON（含 Base64 规则串），
+  /// 也支持订阅 URL 一键拉取
   Future<void> _importRulesDialog() async {
     final jsonCtrl = TextEditingController();
     final urlCtrl = TextEditingController();
@@ -160,8 +162,8 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
                 controller: jsonCtrl,
                 maxLines: 6,
                 decoration: const InputDecoration(
-                  hintText: '粘贴单个规则 JSON 对象，或 JSON 数组批量导入\n'
-                      '（含 searchURL / searchList / chapterResult 等字段）',
+                  hintText: '粘贴单个规则 JSON 对象、JSON 数组或 Base64 规则串\n'
+                      '（含 apiUrl / searchURL / searchList / chapterResult 等字段）',
                 ),
               ),
               const SizedBox(height: 14),
@@ -221,13 +223,10 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
     }
     if (!mounted) return;
 
-    final result = await _importRuleJson(raw);
-    if (!mounted) return;
-    if (result.imported > 0) {
-      _toast('已导入 ${result.imported} 条网页解析规则');
-    } else {
-      _toast(result.error ?? '未找到可导入的规则内容');
-    }
+    await _importSmartRules(
+      raw,
+      acceptKinds: const {SourceKind.maccms, SourceKind.kazumi},
+    );
   }
 
   Future<String?> _downloadRuleSubscription(String url) async {
@@ -248,56 +247,80 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
     }
   }
 
-  Future<({int imported, String? error})> _importRuleJson(String raw) async {
-    dynamic decoded;
-    try {
-      decoded = jsonDecode(raw);
-    } catch (_) {
-      return (imported: 0, error: 'JSON 格式无效，请检查粘贴内容');
+  /// 统一智能导入：明文 JSON / Base64 规则串 → 自动识别视频接口源、
+  /// 网页解析规则、书漫解析规则并批量入库（按 name + kind 去重覆盖）
+  Future<void> _importSmartRules(
+    String raw, {
+    Set<SourceKind>? acceptKinds,
+  }) async {
+    final parsed = LocalRuleImporter.parse(raw);
+    if (parsed.isEmpty) {
+      _toast(parsed.error ?? '未找到可导入的规则内容');
+      return;
+    }
+    final rules = acceptKinds == null
+        ? parsed.rules
+        : parsed.rules
+            .where((rule) => acceptKinds.contains(rule.kind))
+            .toList();
+    if (rules.isEmpty) {
+      _toast('未找到可导入的规则内容');
+      return;
     }
 
-    // 兼容 { rules: [...] } / { data: [...] } 这类订阅包装
-    dynamic listSource = decoded;
-    if (decoded is Map) {
-      for (final key in const ['rules', 'data', 'list', 'items']) {
-        final value = decoded[key];
-        if (value is List) {
-          listSource = value;
-          break;
+    final existing =
+        ref.read(sourcesProvider).valueOrNull ?? const <SourceConfig>[];
+    final configs = LocalRuleImporter.toSourceConfigs(
+      rules,
+      existing: existing,
+    );
+    for (final config in configs) {
+      await ref.read(sourcesProvider.notifier).upsert(config);
+    }
+    if (!mounted) return;
+    _toast(LocalRuleImporter.summaryOf(rules));
+  }
+
+  /// 导入本地规则文件（.json）：优先按路径读取 UTF-8，无路径时回退到内存字节
+  Future<void> _importLocalRuleFile() async {
+    final res = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['json'],
+      withData: true,
+    );
+    final files = res?.files ?? const <PlatformFile>[];
+    if (files.isEmpty) return;
+    final file = files.first;
+
+    String? raw;
+    final path = file.path?.trim() ?? '';
+    if (path.isNotEmpty) {
+      try {
+        raw = utf8.decode(
+          await File(path).readAsBytes(),
+          allowMalformed: true,
+        );
+      } catch (_) {
+        raw = null;
+      }
+    }
+    if (raw == null || raw.trim().isEmpty) {
+      final bytes = file.bytes;
+      if (bytes != null) {
+        try {
+          raw = utf8.decode(bytes, allowMalformed: true);
+        } catch (_) {
+          raw = null;
         }
       }
     }
-    final items = listSource is List ? listSource : [listSource];
 
-    var imported = 0;
-    final now = DateTime.now().millisecondsSinceEpoch;
-    for (var i = 0; i < items.length; i++) {
-      final item = items[i];
-      if (item is! Map) continue;
-      try {
-        final map = <String, dynamic>{
-          for (final entry in item.entries) entry.key.toString(): entry.value,
-        };
-        // 书漫规则走独立入口与适配器，避免被误装成番剧网页解析规则
-        if (BookRule.looksLikeBookRule(map)) continue;
-        final rule = KazumiRule.fromJson(map);
-        if (rule.searchURL.isEmpty || rule.searchList.isEmpty) continue;
-        await ref.read(sourcesProvider.notifier).upsert(
-              SourceConfig(
-                id: 'rule_${now}_$i',
-                kind: SourceKind.kazumi,
-                name: rule.name,
-                channels: const {MediaChannel.anime, MediaChannel.video},
-                configJson: jsonEncode(map),
-                updatedAtMs: now,
-              ),
-            );
-        imported++;
-      } catch (_) {
-        // 单条规则字段缺失时跳过，不影响其余规则导入
-      }
+    if (!mounted) return;
+    if (raw == null || raw.trim().isEmpty) {
+      _toast('无法读取所选规则文件，请重新选择');
+      return;
     }
-    return (imported: imported, error: null);
+    await _importSmartRules(raw);
   }
 
   /// 书漫解析规则导入：支持单个 / 批量 JSON 粘贴（漫画与小说共用一套规则）
@@ -339,68 +362,7 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
     jsonCtrl.dispose();
     if (confirmed != true || !mounted) return;
 
-    final result = await _importBookRuleJson(raw);
-    if (!mounted) return;
-    if (result.imported > 0) {
-      _toast('已导入 ${result.imported} 条书漫解析规则');
-    } else {
-      _toast(result.error ?? '未找到可导入的书漫规则');
-    }
-  }
-
-  Future<({int imported, String? error})> _importBookRuleJson(
-      String raw) async {
-    dynamic decoded;
-    try {
-      decoded = jsonDecode(raw);
-    } catch (_) {
-      return (imported: 0, error: 'JSON 格式无效，请检查粘贴内容');
-    }
-
-    dynamic listSource = decoded;
-    if (decoded is Map) {
-      for (final key in const ['rules', 'data', 'list', 'items', 'sources']) {
-        final value = decoded[key];
-        if (value is List) {
-          listSource = value;
-          break;
-        }
-      }
-      // 兼容 { name: "...", rule: { ... } } 包装
-      final nested = decoded['rule'];
-      if (listSource == decoded && nested is Map) {
-        listSource = nested;
-      }
-    }
-    final items = listSource is List ? listSource : [listSource];
-
-    var imported = 0;
-    final now = DateTime.now().millisecondsSinceEpoch;
-    for (var i = 0; i < items.length; i++) {
-      final item = items[i];
-      if (item is! Map) continue;
-      final map = <String, dynamic>{
-        for (final entry in item.entries) entry.key.toString(): entry.value,
-      };
-      if (!BookRule.looksLikeBookRule(map)) continue;
-      try {
-        final rule = BookRule.fromJson(map);
-        await ref.read(sourcesProvider.notifier).upsert(
-              SourceConfig(
-                id: 'book_${now}_$i',
-                kind: SourceKind.bookRule,
-                name: rule.name,
-                channels: {rule.mediaChannel},
-                configJson: jsonEncode({...map, 'name': rule.name}),
-                updatedAtMs: now,
-              ),
-            );
-        imported++;
-      } catch (_) {
-        // 单条规则字段缺失时跳过，不影响其余规则导入
-      }
-    }
-    return (imported: imported, error: null);
+    await _importSmartRules(raw, acceptKinds: const {SourceKind.bookRule});
   }
 
   /// 添加 Emby / Jellyfin 私有媒体库：支持直接填 API Key，
@@ -781,6 +743,40 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
     }
   }
 
+  /// 直接播放本地视频：交给原生播放器，
+  /// 弹幕、Anime4K 超分、AI 字幕等全部能力开箱即用
+  Future<void> _openLocalVideo() async {
+    final res = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: const [
+        'mp4',
+        'mkv',
+        'mov',
+        'avi',
+        'webm',
+        'flv',
+        'ts',
+        'm4v',
+        'm3u8',
+      ],
+    );
+    final files = res?.files ?? const <PlatformFile>[];
+    if (files.isEmpty) return;
+    final file = files.first;
+    final path = file.path;
+    if (path == null || path.trim().isEmpty || !mounted) return;
+    await Navigator.push(
+      context,
+      CupertinoPageRoute<void>(
+        builder: (_) => NativePlayerPage(
+          workId: 'local_video_${path.hashCode}',
+          title: file.name,
+          streamUrl: path,
+        ),
+      ),
+    );
+  }
+
   void _toast(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -817,7 +813,7 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
           children: [
             const GlassPageHeader(
               title: '源中心',
-              subtitle: '规则仓库 · 自定义视频源 · 本地漫画与小说',
+              subtitle: '规则仓库 · 自定义视频源 · 本地视频 / 漫画 / 小说',
             ),
 
             // 规则仓库入口
@@ -916,6 +912,12 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
                     onTap: _importBookRulesDialog,
                   ),
                   _QuickActionGlass(
+                    icon: CupertinoIcons.folder_badge_plus,
+                    label: '导入本地规则 (.json)',
+                    color: const Color(0xFFA78BFA),
+                    onTap: _importLocalRuleFile,
+                  ),
+                  _QuickActionGlass(
                     icon: CupertinoIcons.play_rectangle,
                     label: '+ Emby / Jellyfin',
                     color: const Color(0xFF8B5CF6),
@@ -938,6 +940,12 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
                     label: '读本地小说 (.txt/.epub)',
                     color: const Color(0xFF4ADE80),
                     onTap: _openLocalNovel,
+                  ),
+                  _QuickActionGlass(
+                    icon: CupertinoIcons.play_circle,
+                    label: '播本地视频',
+                    color: const Color(0xFFF472B6),
+                    onTap: _openLocalVideo,
                   ),
                 ],
               ),

@@ -37,7 +37,7 @@ Widget _wrapApp() {
 /// 各 Tab 页面独有的可见文案（避免与底栏 label 混淆）
 const _discoverText = '万象发现';
 const _libraryText = '跨设备同步你的追番、观影、书架与漫架';
-const _sourcesText = '规则仓库 · 自定义视频源 · 本地漫画与小说';
+const _sourcesText = '规则仓库 · 自定义视频源 · 本地视频 / 漫画 / 小说';
 const _downloadsText = '离线缓存';
 const _settingsText = '偏好设置 · 凭证仅存本机';
 

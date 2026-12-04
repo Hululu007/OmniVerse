@@ -4,6 +4,7 @@ import 'package:html/parser.dart' as html_parser;
 import 'package:xpath_selector_html_parser/xpath_selector_html_parser.dart';
 import '../../models/media_channel.dart';
 import '../source_adapter.dart';
+import '../source_headers.dart';
 
 /// 网页解析规则 JSON 数据模型（仅兼容社区开源规则数据格式，解析器为纯 Dart 自研）
 class KazumiRule {
@@ -64,17 +65,24 @@ class KazumiAdapter extends SourceAdapter {
     required this.id,
     required this.rule,
     Dio? dio,
-  }) : _dio = dio ??
-            Dio(
-              BaseOptions(
-                connectTimeout: const Duration(seconds: 10),
-                receiveTimeout: const Duration(seconds: 12),
-                headers: {
-                  if (rule.userAgent.isNotEmpty) 'User-Agent': rule.userAgent,
-                  if (rule.referer.isNotEmpty) 'Referer': rule.referer,
-                },
-              ),
-            );
+  }) : _dio = dio ?? buildDefaultDio(rule);
+
+  /// 默认 Dio：规则未声明 UA 时自动补桌面浏览器 UA，避免站点拒绝请求
+  static Dio buildDefaultDio(KazumiRule rule) {
+    return Dio(
+      BaseOptions(
+        connectTimeout: const Duration(seconds: 10),
+        receiveTimeout: const Duration(seconds: 12),
+        headers: {
+          'User-Agent': resolveUserAgent(rule.userAgent),
+          if (rule.referer.isNotEmpty) 'Referer': rule.referer,
+        },
+      ),
+    );
+  }
+
+  /// 实际生效的 User-Agent：规则声明优先，缺省为默认桌面浏览器 UA
+  String get effectiveUserAgent => resolveUserAgent(rule.userAgent);
 
   factory KazumiAdapter.fromConfigJson({
     required String id,
@@ -97,10 +105,33 @@ class KazumiAdapter extends SourceAdapter {
   Future<List<SearchHit>> search(String keyword, {int page = 1}) async {
     final q = Uri.encodeComponent(keyword.trim());
     final targetUrl = rule.searchURL.replaceAll('@keyword', q);
-    final resp = await _dio.get<dynamic>(
-      targetUrl,
-      options: Options(responseType: ResponseType.plain),
-    );
+    final Response<dynamic> resp;
+    if (rule.usePost) {
+      // POST 搜索：把 URL 上的 query 串拆下来作为表单体提交
+      final queryIndex = targetUrl.indexOf('?');
+      if (queryIndex >= 0) {
+        final baseUrl = targetUrl.substring(0, queryIndex);
+        final query = targetUrl.substring(queryIndex + 1);
+        resp = await _dio.post<dynamic>(
+          baseUrl,
+          data: query,
+          options: Options(
+            responseType: ResponseType.plain,
+            contentType: Headers.formUrlEncodedContentType,
+          ),
+        );
+      } else {
+        resp = await _dio.post<dynamic>(
+          targetUrl,
+          options: Options(responseType: ResponseType.plain),
+        );
+      }
+    } else {
+      resp = await _dio.get<dynamic>(
+        targetUrl,
+        options: Options(responseType: ResponseType.plain),
+      );
+    }
     return parseSearchHtml(
       resp.data.toString(),
       rule: rule,
@@ -132,7 +163,7 @@ class KazumiAdapter extends SourceAdapter {
         url: Uri.parse(url),
         headers: {
           if (rule.referer.isNotEmpty) 'Referer': rule.referer,
-          if (rule.userAgent.isNotEmpty) 'User-Agent': rule.userAgent,
+          'User-Agent': effectiveUserAgent,
         },
       );
     }

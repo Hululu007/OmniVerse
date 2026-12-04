@@ -97,14 +97,14 @@ class AdaptiveScaffold extends StatelessWidget {
   }
 }
 
-/// 单页挂载的液态切换容器：任意时刻只有当前 Tab 参与绘制。
+/// 单页挂载的轻量切换容器：任意时刻只有当前 Tab 参与绘制。
 ///
 /// 关键约束（真机 iOS / Impeller 验证）：
 /// 1. 非当前页必须 `Offstage` 隐藏并停掉 `Ticker`：既不绘制、也不参与命中测试，
 ///    滚动状态仍然保活（Element/State 留在树里）。
 /// 2. 绝不能用 `AnimatedOpacity` / `Opacity` 包裹整页。页面内含 `BackdropFilter`
-///    毛玻璃组件，Impeller 下 `OpacityLayer` 与 `BackdropFilterLayer` 合成时会把
-///    下层已绘制画面重新采样进来，形成"透底 + 重影"。
+///    背景模糊组件，Impeller 下 `OpacityLayer` 与 `BackdropFilterLayer` 合成时会
+///    把下层已绘制画面重新采样进来，形成"透底 + 重影"。
 /// 3. 切换动效只对"纯黑遮罩"做透明度动画：旧页瞬间 `Offstage`，新页在纯黑遮罩下
 ///    淡出浮现，因此不可能出现两个页面同屏残影。
 class _LiquidTabView extends StatefulWidget {

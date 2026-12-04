@@ -356,7 +356,7 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
               ),
             ),
 
-            // 高通透液态玻璃频道胶囊条
+            // 高通透背景模糊频道胶囊条
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),

@@ -6,7 +6,7 @@
 
 **跨平台影视 · 动漫 · 漫画 · 小说四合一泛娱乐中枢**
 
-[![Version](https://img.shields.io/badge/Version-v1.0.00-5AC8FA?style=flat-square)](https://github.com/tao1801050815-debug/OmniVerse/releases/tag/latest)
+[![Version](https://img.shields.io/badge/Version-v1.0.01-5AC8FA?style=flat-square)](https://github.com/tao1801050815-debug/OmniVerse/releases/tag/latest)
 [![Build](https://img.shields.io/github/actions/workflow/status/tao1801050815-debug/OmniVerse/build.yml?style=flat-square&label=CI%20Build)](https://github.com/tao1801050815-debug/OmniVerse/actions)
 [![Platforms](https://img.shields.io/badge/Platforms-iOS%20%7C%20iPadOS%20%7C%20Android%20%7C%20Windows-8B5CF6?style=flat-square)](#-下载与安装)
 [![Flutter](https://img.shields.io/badge/Flutter-Stable-02569B?style=flat-square&logo=flutter&logoColor=white)](https://flutter.dev)
@@ -26,7 +26,7 @@
 **OmniVerse（万象枢）** 是一款统一管理**影视、动漫、漫画、小说**四大内容形态的跨平台客户端。它将 **Bangumi / TMDB 元数据中枢**、**可扩展多协议内容源与规则仓库**、**私有媒体库（Emby / Jellyfin / WebDAV / Alist）**、**原生增强播放器**以及**全功能书漫阅读器**整合在同一套自适应跨端界面之中，并提供统一的追更库、观看/阅读断点、离线缓存与加密白名单云同步。
 
 - **统一包名 / Bundle ID**：`dev.omniverse.hub`
-- **当前正式版本**：`v1.0.00`
+- **当前正式版本**：`v1.0.01`
 
 ---
 
@@ -79,6 +79,7 @@ https://github.com/tao1801050815-debug/OmniVerse/releases/download/latest/apps.j
   - **Emby / Jellyfin 私有库**：支持 API Key 或账号密码登录、自动分季与原盘直连硬解。
   - **WebDAV / Alist 私有网盘**：支持 Basic Auth 与 `PROPFIND` 多级扫描，自动识别视频、漫画（含远端 `.cbz`/`.zip`）与小说（`.txt`/`.md`/`.epub`）。
 - **一键测速体检**：并发检测已安装各源的连通性与响应延迟（绿 / 黄 / 红状态标记）。
+- **本地资源直读**：支持一键导入本地规则文件（`.json`，兼容 Base64 编码规则串，自动识别视频接口 / 网页解析 / 书漫规则三类并批量入库），并可直接播放本地视频与打开本地漫画、小说。
 
 ### 4. 原生增强播放器（`media_kit` / `libmpv`）
 - **弹弹Play 实时弹幕**：纯 Dart v2 签名接入 + 支持导入本地 `.xml` 弹幕；高性能画布三轨防重叠渲染，支持透明度、字号、显示区域、倍速与进度拖动实时同步。
@@ -175,7 +176,7 @@ flutter pub get
 # 静态代码检查
 flutter analyze --no-fatal-infos
 
-# 运行全部 158 项测试（含 14 组单元/组件测试与三端 Golden 预览图）
+# 运行全部 181 项测试（含 16 组单元/组件测试与三端 Golden 预览图）
 flutter test
 ```
 

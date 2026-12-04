@@ -1,7 +1,40 @@
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:omniverse/core/models/media_channel.dart';
 import 'package:omniverse/core/sources/maccms/maccms_adapter.dart';
 import 'package:omniverse/core/sources/source_adapter.dart';
+import 'package:omniverse/core/sources/source_headers.dart';
+
+/// 离线记录请求的 Dio 适配器（不发真实网络请求）
+class _RecordingAdapter implements HttpClientAdapter {
+  _RecordingAdapter(this.body);
+
+  final String body;
+  RequestOptions? lastRequest;
+  int callCount = 0;
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    callCount++;
+    lastRequest = options;
+    return ResponseBody.fromString(
+      body,
+      200,
+      headers: {
+        Headers.contentTypeHeader: [Headers.textPlainContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
 
 void main() {
   const sampleJson = r'''
@@ -83,5 +116,90 @@ void main() {
       ),
     );
     expect(webRes, isA<TheaterPage>());
+  });
+
+  group('适配器兼容性修复', () {
+    test('默认 Dio 自带桌面浏览器 User-Agent', () {
+      final dio = MacCmsAdapter.buildDefaultDio();
+      expect(dio.options.headers['User-Agent'], kDefaultDesktopUserAgent);
+      expect(kDefaultDesktopUserAgent, contains('Mozilla/5.0'));
+      expect(kDefaultDesktopUserAgent, contains('Chrome/'));
+      dio.close(force: true);
+    });
+
+    test('search / detail 合并接口地址上已有的查询参数而不是覆盖', () async {
+      final recorder = _RecordingAdapter(sampleJson);
+      final dio = Dio()..httpClientAdapter = recorder;
+      final adapter = MacCmsAdapter(
+        id: 'cms_demo',
+        name: '测试源',
+        apiUrl:
+            'https://cms.example.com/api.php/provide/vod/?appid=abc&token=xyz',
+        dio: dio,
+      );
+
+      final hits = await adapter.search('芙莉莲', page: 2);
+      expect(hits, hasLength(1));
+
+      final searchQuery = recorder.lastRequest!.uri.queryParameters;
+      expect(recorder.lastRequest!.method, 'GET');
+      expect(searchQuery['ac'], 'detail');
+      expect(searchQuery['wd'], '芙莉莲');
+      expect(searchQuery['pg'], '2');
+      expect(searchQuery['appid'], 'abc');
+      expect(searchQuery['token'], 'xyz');
+
+      await adapter.detail(hits.first);
+      final detailQuery = recorder.lastRequest!.uri.queryParameters;
+      expect(detailQuery['ac'], 'detail');
+      expect(detailQuery['ids'], '10086');
+      expect(detailQuery['appid'], 'abc');
+      expect(detailQuery['token'], 'xyz');
+      expect(recorder.callCount, 2);
+      dio.close(force: true);
+    });
+
+    test('直链 NativeStream 附带默认 UA 与 apiUrl 同源 Referer', () async {
+      final adapter = MacCmsAdapter(
+        id: 'cms_demo',
+        name: '测试源',
+        apiUrl: 'https://cms.example.com/api.php/provide/vod/',
+      );
+
+      final resource = await adapter.resolve(
+        const EpisodeRef(
+          sourceId: 'cms_demo',
+          remoteKey: 'https://cdn.example.com/1/index.m3u8',
+          title: '第01集',
+          index: 0,
+        ),
+      );
+
+      expect(resource, isA<NativeStream>());
+      final stream = resource as NativeStream;
+      expect(stream.url.toString(), 'https://cdn.example.com/1/index.m3u8');
+      expect(stream.headers['User-Agent'], kDefaultDesktopUserAgent);
+      expect(stream.headers['Referer'], 'https://cms.example.com/');
+      expect(adapter.streamHeaders, stream.headers);
+    });
+
+    test('接口地址非法时不写入 Referer，仅保留 UA', () async {
+      final adapter = MacCmsAdapter(
+        id: 'cms_demo',
+        name: '测试源',
+        apiUrl: 'not-a-url',
+      );
+      final resource = await adapter.resolve(
+        const EpisodeRef(
+          sourceId: 'cms_demo',
+          remoteKey: 'https://cdn.example.com/2/index.m3u8',
+          title: '第02集',
+          index: 1,
+        ),
+      );
+      final stream = resource as NativeStream;
+      expect(stream.headers['User-Agent'], kDefaultDesktopUserAgent);
+      expect(stream.headers.containsKey('Referer'), isFalse);
+    });
   });
 }

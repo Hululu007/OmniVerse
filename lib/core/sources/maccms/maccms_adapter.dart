@@ -2,8 +2,9 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 import '../../models/media_channel.dart';
 import '../source_adapter.dart';
+import '../source_headers.dart';
 
-/// MacCMS v10 JSON 接口适配器
+/// 标准视频点播 JSON 接口适配器（v10 数据格式）
 class MacCmsAdapter extends SourceAdapter {
   @override
   final String id;
@@ -20,13 +21,18 @@ class MacCmsAdapter extends SourceAdapter {
     required this.apiUrl,
     this.channels = const {MediaChannel.video, MediaChannel.anime},
     Dio? dio,
-  }) : _dio = dio ??
-            Dio(
-              BaseOptions(
-                connectTimeout: const Duration(seconds: 10),
-                receiveTimeout: const Duration(seconds: 12),
-              ),
-            );
+  }) : _dio = dio ?? buildDefaultDio();
+
+  /// 默认 Dio：带桌面浏览器 UA，避免部分接口站直接拒绝无 UA 请求
+  static Dio buildDefaultDio() {
+    return Dio(
+      BaseOptions(
+        connectTimeout: const Duration(seconds: 10),
+        receiveTimeout: const Duration(seconds: 12),
+        headers: const {'User-Agent': kDefaultDesktopUserAgent},
+      ),
+    );
+  }
 
   @override
   SourceKind get kind => SourceKind.maccms;
@@ -49,8 +55,11 @@ class MacCmsAdapter extends SourceAdapter {
   @override
   Future<List<SearchHit>> search(String keyword, {int page = 1}) async {
     if (apiUrl.isEmpty || keyword.trim().isEmpty) return const [];
-    final uri = Uri.parse(apiUrl).replace(
+    final baseUri = Uri.parse(apiUrl);
+    // 合并接口地址上已有的查询参数，避免直接覆盖丢失固定参数（如 appid / token）
+    final uri = baseUri.replace(
       queryParameters: {
+        ...baseUri.queryParameters,
         'ac': 'detail',
         'wd': keyword.trim(),
         'pg': '$page',
@@ -70,8 +79,10 @@ class MacCmsAdapter extends SourceAdapter {
 
   @override
   Future<SourceWorkDetail> detail(SearchHit hit) async {
-    final uri = Uri.parse(apiUrl).replace(
+    final baseUri = Uri.parse(apiUrl);
+    final uri = baseUri.replace(
       queryParameters: {
+        ...baseUri.queryParameters,
         'ac': 'detail',
         'ids': hit.remoteKey,
       },
@@ -83,6 +94,14 @@ class MacCmsAdapter extends SourceAdapter {
     return parseDetailPayload(resp.data.toString(), hit: hit, sourceId: id);
   }
 
+  /// 直链播放所需请求头：默认桌面浏览器 UA + 接口站点根地址 Referer
+  Map<String, String> get streamHeaders {
+    final headers = <String, String>{'User-Agent': kDefaultDesktopUserAgent};
+    final referer = originRefererOf(apiUrl);
+    if (referer != null) headers['Referer'] = referer;
+    return headers;
+  }
+
   @override
   Future<PlayableResource> resolve(EpisodeRef ep) async {
     final url = ep.remoteKey.trim();
@@ -92,12 +111,12 @@ class MacCmsAdapter extends SourceAdapter {
         lower.contains('.mkv') ||
         lower.contains('.flv');
     if (isDirectMedia) {
-      return NativeStream(url: Uri.parse(url));
+      return NativeStream(url: Uri.parse(url), headers: streamHeaders);
     }
     return TheaterPage(pageUrl: Uri.parse(url), siteKey: id);
   }
 
-  /// 解析 MacCMS JSON 搜索列表（纯函数，便于离线单测）
+  /// 解析标准视频接口 JSON 搜索列表（纯函数，便于离线单测）
   static List<SearchHit> parseSearchPayload(
     String rawJson, {
     required String sourceId,
@@ -131,7 +150,7 @@ class MacCmsAdapter extends SourceAdapter {
     return hits;
   }
 
-  /// 解析 MacCMS 详情与多线路剧集（纯函数）
+  /// 解析标准视频接口详情与多线路剧集（纯函数）
   static SourceWorkDetail parseDetailPayload(
     String rawJson, {
     required SearchHit hit,
@@ -166,7 +185,7 @@ class MacCmsAdapter extends SourceAdapter {
     );
   }
 
-  /// 解析 MacCMS 经典的 `$$$`（分线路）、`#`（分集）、`$`（名称与链接）格式
+  /// 解析标准视频接口经典的 `$$$`（分线路）、`#`（分集）、`$`（名称与链接）格式
   static Map<String, List<EpisodeRef>> parsePlayRoads({
     required String vodPlayFrom,
     required String vodPlayUrl,
