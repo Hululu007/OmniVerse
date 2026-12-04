@@ -5,12 +5,14 @@ import '../../core/metadata/bangumi_client.dart';
 import '../../core/models/media_channel.dart';
 import '../../core/models/work.dart';
 import '../../core/providers/app_providers.dart';
+import '../../core/sources/sniffer/headless_sniffer.dart';
 import '../../core/sources/source_adapter.dart';
 import '../../core/sources/source_registry.dart';
 import '../../core/theme/omni_theme.dart';
 import '../../core/widgets/glass_components.dart';
 import '../../core/widgets/poster_artwork.dart';
 import '../player/native_player_page.dart';
+import '../theater/official_theater_page.dart';
 
 /// 完整作品详情页：
 /// - 沉浸式大封面 + 追更状态持久化到 SQLite
@@ -44,6 +46,9 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
   SourceAdapter? _matchedAdapter;
   Map<String, List<EpisodeRef>> _roads = const {};
   String? _selectedRoad;
+
+  // 无头嗅探中的轻盈玻璃加载提示
+  bool _sniffing = false;
 
   @override
   void initState() {
@@ -120,31 +125,125 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
   }
 
   Future<void> _playEpisode(List<EpisodeRef> list, int index) async {
+    final adapter = _matchedAdapter;
+    if (adapter == null || index < 0 || index >= list.length) return;
     final ep = list[index];
-    if (_matchedAdapter != null) {
-      final res = await _matchedAdapter!.resolve(ep);
-      if (!mounted) return;
-      if (res is NativeStream) {
-        await Navigator.push(
-          context,
-          CupertinoPageRoute<void>(
-            builder: (_) => NativePlayerPage(
-              workId: _work.id,
-              title: _work.title,
-              streamUrl: res.url.toString(),
-              headers: res.headers,
-              episodes: list,
-              initialEpisodeIndex: index,
-              onResolveEpisode: _matchedAdapter!.resolve,
-            ),
-          ),
+
+    PlayableResource resource;
+    try {
+      resource = await adapter.resolve(ep);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('该线路暂时无法解析，请换一条线路重试')),
         );
+      }
+      return;
+    }
+    if (!mounted) return;
+    await _dispatchPlayable(resource, adapter, list, index);
+  }
+
+  /// 依据解析结果选择消费者：原生播放器 / 无头嗅探 / 官方影院
+  Future<void> _dispatchPlayable(
+    PlayableResource resource,
+    SourceAdapter adapter,
+    List<EpisodeRef> list,
+    int index,
+  ) async {
+    if (resource is NativeStream) {
+      await _openNativePlayer(resource, list, index);
+      return;
+    }
+
+    if (resource is TheaterPage) {
+      // 官方站点源：直接进入官方影院模式，由官方页面完成授权与解码
+      if (adapter.kind == SourceKind.official) {
+        await _openTheater(resource, list, index);
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('该线路为网页播放页，官方影院与嗅探播放将在 M3 接入')),
-      );
+
+      // 网页解析规则：先无头嗅探，明文流交原生播放器，DRM 交官方影院
+      final outcome = await _sniffPage(resource);
+      if (!mounted) return;
+      final sniffed = outcome?.resource;
+      if (sniffed is NativeStream) {
+        await _openNativePlayer(sniffed, list, index);
+        return;
+      }
+      final theater = sniffed is TheaterPage ? sniffed : resource;
+      await _openTheater(theater, list, index);
+      return;
     }
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('该线路需要专用阅读器打开，请在对应频道页进入')),
+    );
+  }
+
+  Future<void> _openNativePlayer(
+    NativeStream stream,
+    List<EpisodeRef> list,
+    int index,
+  ) async {
+    final adapter = _matchedAdapter;
+    await Navigator.push(
+      context,
+      CupertinoPageRoute<void>(
+        builder: (_) => NativePlayerPage(
+          workId: _work.id,
+          title: _work.title,
+          streamUrl: stream.url.toString(),
+          headers: stream.headers,
+          separateAudio: stream.separateAudio,
+          episodes: list,
+          initialEpisodeIndex: index,
+          onResolveEpisode: adapter?.resolve,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openTheater(
+    TheaterPage page,
+    List<EpisodeRef> list,
+    int index,
+  ) async {
+    final adapter = _matchedAdapter;
+    await Navigator.push(
+      context,
+      CupertinoPageRoute<void>(
+        builder: (_) => OfficialTheaterPage(
+          workId: _work.id,
+          title: _work.title,
+          pageUrl: page.pageUrl,
+          siteKey: page.siteKey,
+          theaterCss: page.theaterCss,
+          episodes: list,
+          initialEpisodeIndex: index,
+          onResolveEpisode: adapter?.resolve,
+        ),
+      ),
+    );
+  }
+
+  /// 显示轻盈玻璃加载提示并执行无头嗅探
+  Future<SnifferOutcome?> _sniffPage(TheaterPage page) async {
+    setState(() => _sniffing = true);
+    SnifferOutcome? outcome;
+    try {
+      outcome = await HeadlessSniffer.sniff(
+        pageUrl: page.pageUrl,
+        siteKey: page.siteKey,
+        theaterCss: page.theaterCss,
+      );
+    } catch (_) {
+      outcome = null;
+    } finally {
+      if (mounted) setState(() => _sniffing = false);
+    }
+    return outcome;
   }
 
   Future<void> _showDirectUrlPlayDialog() async {
@@ -195,9 +294,11 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
     final color = OmniTheme.channelColor(_work.channel);
 
     return GlassBackdrop(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        body: CustomScrollView(
+      child: Stack(
+        children: [
+          Scaffold(
+            backgroundColor: Colors.transparent,
+            body: CustomScrollView(
           physics: OmniTheme.iosScrollPhysics,
           slivers: [
             // 沉浸式全幅海报头图
@@ -444,8 +545,8 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
                         padding: const EdgeInsets.all(14),
                         child: Text(
                           _searchingSources
-                              ? '正在向已启用的 MacCMS / Kazumi 源并发匹配线路...'
-                              : '尚未匹配到在线源：你可以在「源中心」添加苹果 CMS 接口或 Kazumi 规则 JSON，或点上方「直链播放」测试原生播放器。',
+                              ? '正在向已启用的视频接口源与网页解析规则并发匹配线路…'
+                              : '尚未匹配到在线源：你可以在「源中心」添加视频接口源或网页解析规则，或点上方「直链播放」测试原生播放器。',
                           style: const TextStyle(
                             fontSize: 12.5,
                             color: OmniTheme.textSecondary,
@@ -618,6 +719,53 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
               ),
             ),
           ],
+        ),
+      ),
+        if (_sniffing) const _SniffingOverlay(),
+      ],
+    ),
+  );
+  }
+}
+
+/// 无头嗅探时的轻盈玻璃加载提示（仅提示，不改变任何页面逻辑）
+class _SniffingOverlay extends StatelessWidget {
+  const _SniffingOverlay();
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned.fill(
+      child: ColoredBox(
+        color: Colors.black.withValues(alpha: 0.55),
+        child: Center(
+          child: GlassSurface(
+            borderRadius: 20,
+            blurSigma: 28,
+            opacity: 0.10,
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: const [
+                CupertinoActivityIndicator(radius: 10),
+                SizedBox(height: 12),
+                Text(
+                  '正在嗅探可直连媒体流…',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                SizedBox(height: 4),
+                Text(
+                  '若检测到受保护内容，将自动切换到官方影院模式',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: OmniTheme.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

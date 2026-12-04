@@ -1,7 +1,7 @@
 name: omniverse
 description: "OmniVerse（万象枢）— 跨平台影视、动漫、漫画、小说四合一泛娱乐中枢"
 publish_to: 'none'
-version: 0.1.0+1
+version: 0.2.0+2
 
 environment:
   sdk: '>=3.4.0 <4.0.0'

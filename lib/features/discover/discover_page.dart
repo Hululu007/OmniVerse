@@ -29,7 +29,7 @@ class _DiscoverItem {
   });
 }
 
-/// 万象发现页：参考 uzVideo + Kazumi 首页布局（大封面轮播 + 实时 Bangumi 放送表 + 2:3 全幅海报墙）
+/// 万象发现页：沉浸式首页布局（大封面轮播 + 实时 Bangumi 放送表 + 2:3 全幅海报墙）
 /// 结合 OLED 纯黑背景与高通透 iOS 液态毛玻璃组件
 class DiscoverPage extends ConsumerStatefulWidget {
   const DiscoverPage({super.key});
@@ -39,7 +39,8 @@ class DiscoverPage extends ConsumerStatefulWidget {
 }
 
 class _DiscoverPageState extends ConsumerState<DiscoverPage> {
-  final PageController _bannerController = PageController(viewportFraction: 0.92);
+  final PageController _bannerController =
+      PageController(viewportFraction: 0.92);
   int _bannerIndex = 0;
 
   // 实时元数据状态（联网自动刷新，离线或测试环境无缝回退内置精选）
@@ -74,8 +75,10 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
         channel: MediaChannel.video,
         title: '沙丘 2',
         originalTitle: 'Dune: Part Two',
-        posterUrl: 'https://image.tmdb.org/t/p/w500/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg',
-        backdropUrl: 'https://image.tmdb.org/t/p/w1280/xOMo8BRK7PfcJv9JCnx7s5hj0PX.jpg',
+        posterUrl:
+            'https://image.tmdb.org/t/p/w500/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg',
+        backdropUrl:
+            'https://image.tmdb.org/t/p/w1280/xOMo8BRK7PfcJv9JCnx7s5hj0PX.jpg',
         summary: '保罗·厄崔迪与弗雷曼人同行，在厄拉科斯无垠沙海掀起命运风暴。',
         year: 2024,
         tmdbId: 'movie:693134',
@@ -154,8 +157,10 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
         channel: MediaChannel.video,
         title: '星际穿越',
         originalTitle: 'Interstellar',
-        posterUrl: 'https://image.tmdb.org/t/p/w500/gEU2QniE6E77NI6lCU6MxlNBvIx.jpg',
-        backdropUrl: 'https://image.tmdb.org/t/p/w1280/xJHokMbljvjADYdit5fK5VQsXEG.jpg',
+        posterUrl:
+            'https://image.tmdb.org/t/p/w500/gEU2QniE6E77NI6lCU6MxlNBvIx.jpg',
+        backdropUrl:
+            'https://image.tmdb.org/t/p/w1280/xJHokMbljvjADYdit5fK5VQsXEG.jpg',
         summary: '穿越虫洞跨越星海，爱是唯一能够超越时间与空间维度的力量。',
         year: 2014,
         tmdbId: 'movie:157336',
@@ -305,9 +310,8 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     final bannerItems = filtered.take(3).toList();
 
     // 当日 Bangumi 实时放送条目
-    final todayDay = _calendarDays
-        .where((d) => d.weekdayId == _selectedWeekday)
-        .firstOrNull;
+    final todayDay =
+        _calendarDays.where((d) => d.weekdayId == _selectedWeekday).firstOrNull;
     final horizontalItems = todayDay != null && todayDay.items.isNotEmpty
         ? todayDay.items
             .map(
@@ -328,265 +332,268 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
             .toList()
         : filtered;
 
-    return SafeArea(
-      bottom: false,
-      child: CustomScrollView(
-        physics: OmniTheme.iosScrollPhysics,
-        slivers: [
-          SliverToBoxAdapter(
-            child: GlassPageHeader(
-              title: '万象发现',
-              actions: [
-                GlassIconButton(
-                  icon: CupertinoIcons.search,
-                  tooltip: '全网聚合搜索',
-                  onTap: () => Navigator.push(
-                    context,
-                    CupertinoPageRoute<void>(
-                      builder: (_) => const SearchPage(),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // 高通透液态玻璃频道胶囊条
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                physics: OmniTheme.iosScrollPhysics,
-                child: GlassSurface(
-                  borderRadius: 24,
-                  blurSigma: 26,
-                  opacity: 0.055,
-                  borderOpacity: 0.18,
-                  padding: const EdgeInsets.all(3.5),
-                  shadows: const [],
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _ChannelPill(
-                        label: '全部',
-                        active: selected == null,
-                        accentColor: OmniTheme.accentCyan,
-                        onTap: () => ref
-                            .read(selectedChannelProvider.notifier)
-                            .state = null,
-                      ),
-                      ...MediaChannel.values.map(
-                        (c) => _ChannelPill(
-                          label: c.label,
-                          icon: c.icon,
-                          active: selected == c,
-                          accentColor: OmniTheme.channelColor(c),
-                          onTap: () => ref
-                              .read(selectedChannelProvider.notifier)
-                              .state = c,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-
-          // uzVideo 风格沉浸式大封面 Hero Banner 轮播
-          if (bannerItems.isNotEmpty)
+    return GlassBackdrop(
+      child: SafeArea(
+        bottom: false,
+        child: CustomScrollView(
+          physics: OmniTheme.iosScrollPhysics,
+          slivers: [
             SliverToBoxAdapter(
-              child: Column(
-                children: [
-                  SizedBox(
-                    height: isWide ? 240 : 196,
-                    child: PageView.builder(
-                      controller: _bannerController,
-                      physics: OmniTheme.iosScrollPhysics,
-                      itemCount: bannerItems.length,
-                      onPageChanged: (i) => setState(() => _bannerIndex = i),
-                      itemBuilder: (context, idx) {
-                        final item = bannerItems[idx];
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
-                          child: _HeroBannerCard(
-                            item: item,
-                            onTap: () => _openDetail(item),
-                          ),
-                        );
-                      },
+              child: GlassPageHeader(
+                title: '万象发现',
+                actions: [
+                  GlassIconButton(
+                    icon: CupertinoIcons.search,
+                    tooltip: '全网聚合搜索',
+                    onTap: () => Navigator.push(
+                      context,
+                      CupertinoPageRoute<void>(
+                        builder: (_) => const SearchPage(),
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: List.generate(bannerItems.length, (i) {
-                      final active = i == (_bannerIndex % bannerItems.length);
-                      return AnimatedContainer(
-                        duration: const Duration(milliseconds: 220),
-                        curve: Curves.easeOutCubic,
-                        margin: const EdgeInsets.symmetric(horizontal: 3),
-                        width: active ? 18 : 6,
-                        height: 5,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(3),
-                          color: active
-                              ? Colors.white.withValues(alpha: 0.9)
-                              : Colors.white.withValues(alpha: 0.25),
-                        ),
-                      );
-                    }),
                   ),
                 ],
               ),
             ),
 
-          // Kazumi 风格：实时新番放送表 / 追更速递
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(18, 18, 18, 10),
-              child: Row(
-                children: [
-                  Text(
-                    _calendarDays.isNotEmpty ? '每日新番放送表' : '正在热播 · 追更速递',
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.3,
+            // 高通透液态玻璃频道胶囊条
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  physics: OmniTheme.iosScrollPhysics,
+                  child: GlassSurface(
+                    borderRadius: 24,
+                    blurSigma: 26,
+                    opacity: 0.055,
+                    borderOpacity: 0.18,
+                    padding: const EdgeInsets.all(3.5),
+                    shadows: const [],
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _ChannelPill(
+                          label: '全部',
+                          active: selected == null,
+                          accentColor: OmniTheme.accentCyan,
+                          onTap: () => ref
+                              .read(selectedChannelProvider.notifier)
+                              .state = null,
+                        ),
+                        ...MediaChannel.values.map(
+                          (c) => _ChannelPill(
+                            label: c.label,
+                            icon: c.icon,
+                            active: selected == c,
+                            accentColor: OmniTheme.channelColor(c),
+                            onTap: () => ref
+                                .read(selectedChannelProvider.notifier)
+                                .state = c,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  const Spacer(),
-                  if (_calendarDays.isNotEmpty)
+                ),
+              ),
+            ),
+
+            // 沉浸式大封面 Hero Banner 轮播
+            if (bannerItems.isNotEmpty)
+              SliverToBoxAdapter(
+                child: Column(
+                  children: [
+                    SizedBox(
+                      height: isWide ? 240 : 196,
+                      child: PageView.builder(
+                        controller: _bannerController,
+                        physics: OmniTheme.iosScrollPhysics,
+                        itemCount: bannerItems.length,
+                        onPageChanged: (i) => setState(() => _bannerIndex = i),
+                        itemBuilder: (context, idx) {
+                          final item = bannerItems[idx];
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            child: _HeroBannerCard(
+                              item: item,
+                              onTap: () => _openDetail(item),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(height: 10),
                     Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: List.generate(7, (i) {
-                        final dayId = i + 1;
-                        const names = ['一', '二', '三', '四', '五', '六', '日'];
-                        final active = dayId == _selectedWeekday;
-                        return GestureDetector(
-                          onTap: () => setState(() => _selectedWeekday = dayId),
-                          child: Container(
-                            margin: const EdgeInsets.only(left: 4),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(8),
-                              color: active
-                                  ? Colors.white.withValues(alpha: 0.18)
-                                  : Colors.transparent,
-                            ),
-                            child: Text(
-                              names[i],
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: active
-                                    ? FontWeight.w700
-                                    : FontWeight.normal,
-                                color: active
-                                    ? OmniTheme.accentCyan
-                                    : OmniTheme.textTertiary,
-                              ),
-                            ),
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: List.generate(bannerItems.length, (i) {
+                        final active = i == (_bannerIndex % bannerItems.length);
+                        return AnimatedContainer(
+                          duration: const Duration(milliseconds: 220),
+                          curve: Curves.easeOutCubic,
+                          margin: const EdgeInsets.symmetric(horizontal: 3),
+                          width: active ? 18 : 6,
+                          height: 5,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(3),
+                            color: active
+                                ? Colors.white.withValues(alpha: 0.9)
+                                : Colors.white.withValues(alpha: 0.25),
                           ),
                         );
                       }),
-                    )
-                  else
+                    ),
+                  ],
+                ),
+              ),
+
+            // 实时新番放送表 / 追更速递
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 18, 18, 10),
+                child: Row(
+                  children: [
                     Text(
-                      'Bangumi / TMDB',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: Colors.white.withValues(alpha: 0.42),
+                      _calendarDays.isNotEmpty ? '每日新番放送表' : '正在热播 · 追更速递',
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.3,
                       ),
                     ),
-                ],
+                    const Spacer(),
+                    if (_calendarDays.isNotEmpty)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: List.generate(7, (i) {
+                          final dayId = i + 1;
+                          const names = ['一', '二', '三', '四', '五', '六', '日'];
+                          final active = dayId == _selectedWeekday;
+                          return GestureDetector(
+                            onTap: () =>
+                                setState(() => _selectedWeekday = dayId),
+                            child: Container(
+                              margin: const EdgeInsets.only(left: 4),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(8),
+                                color: active
+                                    ? Colors.white.withValues(alpha: 0.18)
+                                    : Colors.transparent,
+                              ),
+                              child: Text(
+                                names[i],
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: active
+                                      ? FontWeight.w700
+                                      : FontWeight.normal,
+                                  color: active
+                                      ? OmniTheme.accentCyan
+                                      : OmniTheme.textTertiary,
+                                ),
+                              ),
+                            ),
+                          );
+                        }),
+                      )
+                    else
+                      Text(
+                        'Bangumi / TMDB',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: Colors.white.withValues(alpha: 0.42),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
-          ),
 
-          SliverToBoxAdapter(
-            child: SizedBox(
-              height: 196,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                physics: OmniTheme.iosScrollPhysics,
-                padding: const EdgeInsets.symmetric(horizontal: 18),
-                itemCount: horizontalItems.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 11),
-                itemBuilder: (context, idx) {
-                  final item = horizontalItems[idx];
-                  return SizedBox(
-                    width: 112,
-                    child: _PosterGridCard(
-                      item: item,
-                      compact: true,
-                      onTap: () => _openDetail(item),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ),
-
-          // uzVideo + Kazumi 经典 2:3 竖版全幅海报墙
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(18, 18, 18, 12),
-              child: Row(
-                children: [
-                  Text(
-                    selected == null ? '全频道精选海报墙' : '${selected.label}精选',
-                    style: const TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.3,
-                    ),
-                  ),
-                  const Spacer(),
-                  Text(
-                    '${filtered.length} 部',
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Colors.white.withValues(alpha: 0.42),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(18, 0, 18, isWide ? 28 : 114),
-            sliver: SliverToBoxAdapter(
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 240),
-                switchInCurve: Curves.easeOutCubic,
-                child: GridView.builder(
-                  key: ValueKey(selected?.key ?? 'all'),
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: gridCols,
-                    mainAxisSpacing: 14,
-                    crossAxisSpacing: 11,
-                    childAspectRatio: 0.56,
-                  ),
-                  itemCount: filtered.length,
+            SliverToBoxAdapter(
+              child: SizedBox(
+                height: 196,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  physics: OmniTheme.iosScrollPhysics,
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  itemCount: horizontalItems.length,
+                  separatorBuilder: (_, __) => const SizedBox(width: 11),
                   itemBuilder: (context, idx) {
-                    final item = filtered[idx];
-                    return _PosterGridCard(
-                      item: item,
-                      onTap: () => _openDetail(item),
+                    final item = horizontalItems[idx];
+                    return SizedBox(
+                      width: 112,
+                      child: _PosterGridCard(
+                        item: item,
+                        compact: true,
+                        onTap: () => _openDetail(item),
+                      ),
                     );
                   },
                 ),
               ),
             ),
-          ),
-        ],
+
+            // 经典 2:3 竖版全幅海报墙
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 18, 18, 12),
+                child: Row(
+                  children: [
+                    Text(
+                      selected == null ? '全频道精选海报墙' : '${selected.label}精选',
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                    const Spacer(),
+                    Text(
+                      '${filtered.length} 部',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Colors.white.withValues(alpha: 0.42),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(18, 0, 18, isWide ? 28 : 114),
+              sliver: SliverToBoxAdapter(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 240),
+                  switchInCurve: Curves.easeOutCubic,
+                  child: GridView.builder(
+                    key: ValueKey(selected?.key ?? 'all'),
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: gridCols,
+                      mainAxisSpacing: 14,
+                      crossAxisSpacing: 11,
+                      childAspectRatio: 0.56,
+                    ),
+                    itemCount: filtered.length,
+                    itemBuilder: (context, idx) {
+                      final item = filtered[idx];
+                      return _PosterGridCard(
+                        item: item,
+                        onTap: () => _openDetail(item),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

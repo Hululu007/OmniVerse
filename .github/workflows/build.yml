@@ -9,8 +9,8 @@ permissions:
   contents: write
 
 env:
-  APP_DISPLAY_VERSION: '0.1.00'
-  APP_SEMVER: '0.1.0'
+  APP_DISPLAY_VERSION: '0.2.00'
+  APP_SEMVER: '0.2.0'
 
 jobs:
   analyze_and_test:
@@ -22,7 +22,7 @@ jobs:
           channel: 'stable'
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
-      - run: flutter test test/models_test.dart test/drm_detector_test.dart test/maccms_parser_test.dart test/kazumi_rule_test.dart
+      - run: flutter test test/models_test.dart test/drm_detector_test.dart test/maccms_parser_test.dart test/kazumi_rule_test.dart test/tab_switch_test.dart test/official_adapters_test.dart test/sniffer_filter_test.dart
       - name: Install CJK font and render responsive UI preview screenshots
         run: |
           sudo apt-get update -qq
@@ -50,14 +50,35 @@ jobs:
         run: |
           find ~/.pub-cache -path "*/flutter_inappwebview_android*/android/build.gradle" -exec sed -i 's/proguard-android\.txt/proguard-android-optimize.txt/g' {} +
           find ~/.pub-cache -path "*/file_picker*/android/build.gradle" -exec sed -i -E 's/compileSdk(Version)?[[:space:]]*=?[[:space:]]*34/compileSdk 36/g' {} +
+      # 复用 Gradle 依赖缓存，显著降低对 Maven Central 的请求频次（抗 429 限流）
+      - name: Setup Gradle (dependency cache)
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+          validate-wrappers: false
       - name: Build Android APK
         run: |
           APP_BUILD="${{ github.run_number }}"
-          flutter build apk --release \
-            --build-name="${{ env.APP_SEMVER }}" \
-            --build-number="$APP_BUILD" \
-            --dart-define="APP_VERSION=${{ env.APP_DISPLAY_VERSION }}" \
-            --dart-define="APP_BUILD=$APP_BUILD"
+          # Maven Central 偶发 429 Too Many Requests：失败后间隔 15 秒重试，最多重试 2 次
+          for attempt in 1 2 3; do
+            echo "::group::APK build attempt ${attempt}/3"
+            if flutter build apk --release \
+              --build-name="${{ env.APP_SEMVER }}" \
+              --build-number="$APP_BUILD" \
+              --dart-define="APP_VERSION=${{ env.APP_DISPLAY_VERSION }}" \
+              --dart-define="APP_BUILD=$APP_BUILD"; then
+              echo "::endgroup::"
+              echo "APK build succeeded on attempt ${attempt}"
+              break
+            fi
+            echo "::endgroup::"
+            if [ "$attempt" -eq 3 ]; then
+              echo "::error::APK build failed after 3 attempts (Maven Central throttling?)"
+              exit 1
+            fi
+            echo "::warning::APK build attempt ${attempt} failed, retrying in 15s..."
+            sleep 15
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: OmniVerse-Android-APK

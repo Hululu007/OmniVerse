@@ -194,6 +194,28 @@ class OmniDatabase {
     await db.delete('works', where: 'id = ?', whereArgs: [workId]);
   }
 
+  // ---- WorkSourceBinding CRUD（官方源 / 规则源链接绑定）----
+
+  Future<void> upsertWorkSource(WorkSourceBinding binding) async {
+    final db = await database;
+    await db.insert(
+      'work_sources',
+      binding.toDbMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<List<WorkSourceBinding>> listWorkSources(String workId) async {
+    final db = await database;
+    final rows = await db.query(
+      'work_sources',
+      where: 'workId = ?',
+      whereArgs: [workId],
+      orderBy: 'isPreferred DESC, updatedAtMs DESC',
+    );
+    return rows.map(WorkSourceBinding.fromDbMap).toList();
+  }
+
   // ---- Progress CRUD ----
 
   Future<void> upsertProgress(MediaProgress progress) async {
@@ -251,7 +273,8 @@ class OmniDatabase {
 
   Future<List<SourceConfig>> listSources() async {
     final db = await database;
-    final rows = await db.query('sources', orderBy: 'sortOrder ASC, updatedAtMs DESC');
+    final rows =
+        await db.query('sources', orderBy: 'sortOrder ASC, updatedAtMs DESC');
     return rows.map(SourceConfig.fromDbMap).toList();
   }
 

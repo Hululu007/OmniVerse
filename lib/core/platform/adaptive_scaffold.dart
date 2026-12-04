@@ -39,7 +39,7 @@ class AdaptiveScaffold extends StatelessWidget {
     final isWide = width >= 600;
     final isDesktop = width >= 1200;
 
-    final bodyStack = _SmoothKeepAliveStack(
+    final bodyStack = _LiquidTabView(
       selectedIndex: selectedIndex,
       children: pages,
     );
@@ -97,40 +97,106 @@ class AdaptiveScaffold extends StatelessWidget {
   }
 }
 
-/// 兼顾“滚动状态保活”与“丝滑淡入微缩衔接”的页面栈
-class _SmoothKeepAliveStack extends StatelessWidget {
+/// 单页挂载的液态切换容器：任意时刻只有当前 Tab 参与绘制。
+///
+/// 关键约束（真机 iOS / Impeller 验证）：
+/// 1. 非当前页必须 `Offstage` 隐藏并停掉 `Ticker`：既不绘制、也不参与命中测试，
+///    滚动状态仍然保活（Element/State 留在树里）。
+/// 2. 绝不能用 `AnimatedOpacity` / `Opacity` 包裹整页。页面内含 `BackdropFilter`
+///    毛玻璃组件，Impeller 下 `OpacityLayer` 与 `BackdropFilterLayer` 合成时会把
+///    下层已绘制画面重新采样进来，形成"透底 + 重影"。
+/// 3. 切换动效只对"纯黑遮罩"做透明度动画：旧页瞬间 `Offstage`，新页在纯黑遮罩下
+///    淡出浮现，因此不可能出现两个页面同屏残影。
+class _LiquidTabView extends StatefulWidget {
   final int selectedIndex;
   final List<Widget> children;
 
-  const _SmoothKeepAliveStack({
+  const _LiquidTabView({
     required this.selectedIndex,
     required this.children,
   });
 
   @override
+  State<_LiquidTabView> createState() => _LiquidTabViewState();
+}
+
+class _LiquidTabViewState extends State<_LiquidTabView>
+    with SingleTickerProviderStateMixin {
+  /// 入场遮罩淡出时长：接近 iOS Tab 切换的干脆节奏
+  static const Duration _revealDuration = Duration(milliseconds: 240);
+
+  /// 入场遮罩最大不透明度（<1 保证仍是"从暗处浮现"而不是硬黑场）
+  static const double _revealMaxOpacity = 0.88;
+
+  late final AnimationController _reveal;
+  late int _visibleIndex;
+
+  @override
+  void initState() {
+    super.initState();
+    _visibleIndex = _clampIndex(widget.selectedIndex);
+    _reveal = AnimationController(
+      vsync: this,
+      duration: _revealDuration,
+      value: 1, // 首帧不遮挡，避免启动闪黑
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _LiquidTabView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = _clampIndex(widget.selectedIndex);
+    if (next != _visibleIndex) {
+      // 旧页面在同一帧直接 Offstage，新页面被纯黑遮罩覆盖后淡入
+      _visibleIndex = next;
+      _reveal.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _reveal.dispose();
+    super.dispose();
+  }
+
+  int _clampIndex(int index) {
+    if (widget.children.isEmpty || index < 0) return 0;
+    final last = widget.children.length - 1;
+    return index > last ? last : index;
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Stack(
       fit: StackFit.expand,
-      children: List.generate(children.length, (idx) {
-        final active = idx == selectedIndex;
-        return IgnorePointer(
-          ignoring: !active,
-          child: TickerMode(
-            enabled: active,
-            child: AnimatedOpacity(
-              opacity: active ? 1.0 : 0.0,
-              duration: const Duration(milliseconds: 220),
-              curve: Curves.easeOutCubic,
-              child: AnimatedScale(
-                scale: active ? 1.0 : 0.985,
-                duration: const Duration(milliseconds: 240),
-                curve: Curves.easeOutQuart,
-                child: children[idx],
-              ),
+      children: [
+        for (var i = 0; i < widget.children.length; i++)
+          Offstage(
+            offstage: i != _visibleIndex,
+            child: TickerMode(
+              enabled: i == _visibleIndex,
+              // 每一页各自铺满不透明 OLED 纯黑底，页面绝不会互相透出
+              child: GlassBackdrop(child: widget.children[i]),
             ),
           ),
-        );
-      }),
+        // 纯色遮罩（不含 BackdropFilter），只对它做透明度动画
+        Positioned.fill(
+          child: IgnorePointer(
+            child: AnimatedBuilder(
+              animation: _reveal,
+              builder: (context, _) {
+                final remaining =
+                    1 - Curves.easeOutCubic.transform(_reveal.value);
+                return ColoredBox(
+                  color: OmniTheme.bgDeep.withValues(
+                    alpha: remaining * _revealMaxOpacity,
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -206,8 +272,7 @@ class _FloatingGlassBottomBar extends StatelessWidget {
                       maxLines: 1,
                       style: TextStyle(
                         fontSize: 10.5,
-                        fontWeight:
-                            active ? FontWeight.w700 : FontWeight.w500,
+                        fontWeight: active ? FontWeight.w700 : FontWeight.w500,
                         color: active
                             ? OmniTheme.textPrimary
                             : OmniTheme.textSecondary,

@@ -5,7 +5,7 @@ import 'package:xpath_selector_html_parser/xpath_selector_html_parser.dart';
 import '../../models/media_channel.dart';
 import '../source_adapter.dart';
 
-/// Kazumi 社区番剧规则 JSON 数据模型（仅兼容开源规则数据格式，解析器纯 Dart 自研）
+/// 网页解析规则 JSON 数据模型（仅兼容社区开源规则数据格式，解析器为纯 Dart 自研）
 class KazumiRule {
   final String name;
   final String baseURL;
@@ -37,7 +37,7 @@ class KazumiRule {
 
   factory KazumiRule.fromJson(Map<String, dynamic> json) {
     return KazumiRule(
-      name: (json['name'] ?? '未命名 Kazumi 规则').toString().trim(),
+      name: (json['name'] ?? '未命名解析规则').toString().trim(),
       baseURL: (json['baseURL'] ?? '').toString().trim(),
       searchURL: (json['searchURL'] ?? '').toString().trim(),
       searchList: (json['searchList'] ?? '').toString().trim(),
@@ -53,7 +53,7 @@ class KazumiRule {
   }
 }
 
-/// 兼容 Kazumi 规则格式的纯 Dart 番剧采集适配器
+/// 兼容网页解析规则格式的纯 Dart 番剧采集适配器
 class KazumiAdapter extends SourceAdapter {
   @override
   final String id;

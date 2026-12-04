@@ -43,9 +43,12 @@ enum WorkStatus {
 }
 
 /// OmniSource 内容源类型
+///
+/// 注意：枚举名与序列化 [key] 属于数据库与社区规则 JSON 的兼容契约，
+/// 必须保持不变；面向用户的展示统一走 [label] 的中性文案。
 enum SourceKind {
-  maccms('maccms', '苹果 CMS'),
-  kazumi('kazumi', 'Kazumi 规则'),
+  maccms('maccms', '标准视频源'),
+  kazumi('kazumi', '网页解析规则'),
   bookRule('bookRule', '书漫规则'),
   official('official', '官方站点'),
   emby('emby', 'Emby / Jellyfin'),

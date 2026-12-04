@@ -3,7 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/omni_theme.dart';
 
-/// OLED 纯黑背景画布（让彩色封面海报成为视觉绝对主角，玻璃层直接折射下方封面光影）
+/// OLED 纯黑背景画布（让彩色封面海报成为视觉绝对主角，玻璃层直接折射下方封面光影）。
+///
+/// 同时也是每个 Tab 页面的"独立不透明底色"：页面自身必须铺满该底色，
+/// 否则一旦上层出现半透明/毛玻璃合成，就会把下层页面的文字与海报透出来。
 class GlassBackdrop extends StatelessWidget {
   final Widget child;
 
@@ -12,7 +15,7 @@ class GlassBackdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ColoredBox(
-      color: OmniTheme.background,
+      color: OmniTheme.bgDeep,
       child: child,
     );
   }
@@ -75,7 +78,8 @@ class GlassSurface extends StatelessWidget {
                 colors: [
                   tint.withValues(alpha: (opacity + 0.05).clamp(0.0, 0.30)),
                   tint.withValues(alpha: opacity.clamp(0.0, 0.22)),
-                  Colors.white.withValues(alpha: (opacity * 0.45).clamp(0.0, 0.12)),
+                  Colors.white
+                      .withValues(alpha: (opacity * 0.45).clamp(0.0, 0.12)),
                 ],
               ),
               border: Border.all(
@@ -133,11 +137,9 @@ class _GlassPressableState extends State<GlassPressable> {
         scale: _pressed ? widget.pressedScale : 1.0,
         duration: const Duration(milliseconds: 140),
         curve: Curves.easeOutCubic,
-        child: AnimatedOpacity(
-          opacity: _pressed ? 0.86 : 1.0,
-          duration: const Duration(milliseconds: 120),
-          child: widget.child,
-        ),
+        // 注意：这里刻意不使用 Opacity / AnimatedOpacity —— 子树内含 BackdropFilter，
+        // 叠加透明图层会破坏毛玻璃折射，按压反馈仅通过弹性缩放表达。
+        child: widget.child,
       ),
     );
   }

@@ -21,6 +21,10 @@ class NativePlayerPage extends StatefulWidget {
   final int initialEpisodeIndex;
   final Future<PlayableResource> Function(EpisodeRef ep)? onResolveEpisode;
 
+  /// 可选的独立音轨（DASH 音视频分离源的音频地址），由 libmpv 以
+  /// `audio-files` 属性外挂合流；失败时静默忽略，不影响主视频播放。
+  final Uri? separateAudio;
+
   const NativePlayerPage({
     super.key,
     required this.workId,
@@ -30,6 +34,7 @@ class NativePlayerPage extends StatefulWidget {
     this.episodes = const [],
     this.initialEpisodeIndex = 0,
     this.onResolveEpisode,
+    this.separateAudio,
   });
 
   @override
@@ -63,17 +68,26 @@ class _NativePlayerPageState extends State<NativePlayerPage> {
       if (mounted) setState(() => _duration = d);
     });
 
-    _openStream(widget.streamUrl, widget.headers, restoreProgress: true);
+    _openStream(
+      widget.streamUrl,
+      widget.headers,
+      restoreProgress: true,
+      separateAudio: widget.separateAudio,
+    );
   }
 
   Future<void> _openStream(
     String url,
     Map<String, String> headers, {
     bool restoreProgress = false,
+    Uri? separateAudio,
   }) async {
     await _player.open(
       Media(url, httpHeaders: headers.isEmpty ? null : headers),
     );
+    if (separateAudio != null) {
+      await _attachSeparateAudio(separateAudio);
+    }
     await _player.setRate(_rate);
     await _applySharpness(_sharpness);
 
@@ -84,6 +98,20 @@ class _NativePlayerPageState extends State<NativePlayerPage> {
           saved.positionSec > 5) {
         await _player.seek(Duration(seconds: saved.positionSec));
       }
+    }
+  }
+
+  /// 外挂独立音轨：不同平台后端属性支持不一致，统一以动态调用兜底，
+  /// 失败时只记录日志，绝不打断主视频播放。
+  Future<void> _attachSeparateAudio(Uri audioUrl) async {
+    try {
+      final platform = _player.platform;
+      await (platform as dynamic).setProperty(
+        'audio-files',
+        audioUrl.toString(),
+      );
+    } catch (_) {
+      // 当前平台后端不支持 audio-files 属性，静默降级
     }
   }
 
@@ -99,9 +127,10 @@ class _NativePlayerPageState extends State<NativePlayerPage> {
 
   Future<void> _saveProgress() async {
     if (_position.inSeconds <= 3) return;
-    final label = widget.episodes.isNotEmpty && _epIndex < widget.episodes.length
-        ? widget.episodes[_epIndex].title
-        : null;
+    final label =
+        widget.episodes.isNotEmpty && _epIndex < widget.episodes.length
+            ? widget.episodes[_epIndex].title
+            : null;
     await OmniDatabase.instance.upsertProgress(
       MediaProgress(
         workId: widget.workId,
@@ -123,7 +152,11 @@ class _NativePlayerPageState extends State<NativePlayerPage> {
     if (widget.onResolveEpisode != null) {
       final res = await widget.onResolveEpisode!(ep);
       if (res is NativeStream) {
-        await _openStream(res.url.toString(), res.headers);
+        await _openStream(
+          res.url.toString(),
+          res.headers,
+          separateAudio: res.separateAudio,
+        );
         return;
       }
     }
@@ -200,9 +233,10 @@ class _NativePlayerPageState extends State<NativePlayerPage> {
 
   @override
   Widget build(BuildContext context) {
-    final epLabel = widget.episodes.isNotEmpty && _epIndex < widget.episodes.length
-        ? ' · ${widget.episodes[_epIndex].title}'
-        : '';
+    final epLabel =
+        widget.episodes.isNotEmpty && _epIndex < widget.episodes.length
+            ? ' · ${widget.episodes[_epIndex].title}'
+            : '';
 
     return KeyboardListener(
       focusNode: _focusNode,

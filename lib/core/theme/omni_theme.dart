@@ -4,7 +4,10 @@ import '../models/media_channel.dart';
 
 /// OmniVerse iOS 液态毛玻璃（纯黑 OLED 极简通透主题）
 class OmniTheme {
-  static const Color background = Color(0xFF000000);
+  /// OLED 纯黑底层画布：每个 Tab 页面都以此铺满自身，保证页面不透明、
+  /// 不会因为背景透明而把下层页面的文字/卡片/海报透出来。
+  static const Color bgDeep = Color(0xFF000000);
+  static const Color background = bgDeep;
   static const Color surface = Color(0xFF0D0F14);
   static const Color surfaceElevated = Color(0xFF161922);
 
