@@ -1,60 +1,56 @@
-# OmniVerse（万象枢）
+<div align="center">
+
+<img src="assets/branding/app_icon.png" alt="OmniVerse Icon" width="96" height="96" />
+
+# OmniVerse · 万象枢
+
+**跨平台影视 · 动漫 · 漫画 · 小说四合一泛娱乐中枢**
+
+[![Version](https://img.shields.io/badge/Version-v1.0.00-5AC8FA?style=flat-square)](https://github.com/tao1801050815-debug/OmniVerse/releases/tag/latest)
+[![Build](https://img.shields.io/github/actions/workflow/status/tao1801050815-debug/OmniVerse/build.yml?style=flat-square&label=CI%20Build)](https://github.com/tao1801050815-debug/OmniVerse/actions)
+[![Platforms](https://img.shields.io/badge/Platforms-iOS%20%7C%20iPadOS%20%7C%20Android%20%7C%20Windows-8B5CF6?style=flat-square)](#-下载与安装)
+[![Flutter](https://img.shields.io/badge/Flutter-Stable-02569B?style=flat-square&logo=flutter&logoColor=white)](https://flutter.dev)
+
+[下载与安装](#-下载与安装) · [界面预览](#-三端界面预览) · [功能一览](#-核心功能) · [规则仓库与自定义源](#-规则仓库与自定义源指南) · [本地构建](#-本地开发与验证)
+
+<br />
 
 ![OmniVerse Hero Banner](assets/branding/hero_cover.jpg)
 
-跨平台 **影视 · 动漫 · 漫画 · 小说** 四合一泛娱乐中枢，面向 iPhone / iPad、Android 与 Windows 提供统一的内容发现、可扩展规则仓库、原生增强播放、全功能书漫阅读、私有媒体库直连与多端云同步体验。
+</div>
 
-- **支持平台**：iPhone / iPad（未签名 `.ipa`，支持全能签 / 轻松签 / AltStore）、Android（`.apk`）、Windows（免安装 `.zip` 便携包）
+---
+
+## 简介
+
+**OmniVerse（万象枢）** 是一款统一管理**影视、动漫、漫画、小说**四大内容形态的跨平台客户端。它将 **Bangumi / TMDB 元数据中枢**、**可扩展多协议内容源与规则仓库**、**私有媒体库（Emby / Jellyfin / WebDAV / Alist）**、**原生增强播放器**以及**全功能书漫阅读器**整合在同一套自适应跨端界面之中，并提供统一的追更库、观看/阅读断点、离线缓存与加密白名单云同步。
+
 - **统一包名 / Bundle ID**：`dev.omniverse.hub`
-- **当前版本**：`v1.0.00`（M0 ~ M6 全里程碑完成）
+- **当前正式版本**：`v1.0.00`
 
 ---
 
-## 下载与软件源
+## 📦 下载与安装
 
-每次推送至 `main` 分支，GitHub Actions 会自动运行静态分析与全量测试，并构建发布四平台安装包：
+每次提交至 `main` 分支后，GitHub Actions 会自动执行静态分析、全量测试与四平台构建，产物自动发布至 `latest`：
 
-- **最新 Release 下载页**：<https://github.com/tao1801050815-debug/OmniVerse/releases/tag/latest>
-- **全能签 / 轻松签 / AltStore 软件源地址**：
-  ```text
-  https://github.com/tao1801050815-debug/OmniVerse/releases/download/latest/apps.json
-  ```
+| 平台 | 安装包 / 订阅方式 | 获取地址 |
+| :--- | :--- | :--- |
+| **iPhone / iPad** | 未签名 `.ipa`（支持全能签 / 轻松签 / AltStore） | [下载 OmniVerse-unsigned.ipa](https://github.com/tao1801050815-debug/OmniVerse/releases/download/latest/OmniVerse-unsigned.ipa) |
+| **Android** | 通用 `.apk` 安装包 | [下载 OmniVerse-Android.apk](https://github.com/tao1801050815-debug/OmniVerse/releases/download/latest/OmniVerse-Android.apk) |
+| **Windows (x64)** | 免安装便携压缩包 `.zip` | [下载 OmniVerse-Windows-x64.zip](https://github.com/tao1801050815-debug/OmniVerse/releases/download/latest/OmniVerse-Windows-x64.zip) |
+| **全部产物与历史** | GitHub Releases | [前往 Releases 页面](https://github.com/tao1801050815-debug/OmniVerse/releases/tag/latest) |
 
----
+### iOS 软件源一键订阅（推荐）
+在 **全能签 / 轻松签 / AltStore** 中添加以下软件源地址，后续发版即可在应用内直接检测更新并覆盖安装：
 
-## 核心特性
-
-### 1. 全端自适应与跟手交互
-- 纯黑 OLED 视觉底座，手机端配备**可左右跟手拖动的悬浮底部导航栏**（跨槽触感反馈 + 松手精准落位），平板与 Windows 桌面端自动切换悬浮侧栏布局。
-- 单页独立背景与保活切换，保障高频切页零重影。
-
-### 2. 统一元数据与同 IP 跨媒介联动
-- 内置 **Bangumi** 零 Key 每日新番放送表、作品详情与同 IP 跨媒介关联（动画 / 漫画 / 轻小说一键互跳）。
-- 支持用户在设置页本地配置 **TMDB Read Token**，激活全球影视热榜与聚合检索。
-- 本地 SQLite 跨端数据库统一管理追更库、多源绑定与播放/阅读断点。
-
-### 3. 扩展规则仓库、私有媒体库与一键测速
-- **规则仓库商店**：支持订阅多个自定义规则仓库 URL（自动兼容 `index.json` 目录索引与单文件合集 JSON），按需点选安装、比对版本更新与卸载。
-- **多协议内容源**：同时支持标准视频接口源、网页解析规则（含无头嗅探与 DRM 检测分流）、书漫 JSON 规则（兼容 XPath / CSS 选择器），以及 **Emby / Jellyfin** 原盘直连与 **WebDAV / Alist** 私有网盘（自动识别视频/漫画/小说）。
-- **源体检**：一键并发测速各源延迟，死链一眼标红。
-
-### 4. 原生增强播放器
-- **弹弹Play 实时弹幕**：纯 Dart 签名接入与本地 `.xml` 弹幕导入，配备高性能画布三轨防重叠渲染（透明度、字号、显示区域、倍速与进度同步）。
-- **Anime4K GLSL 实时超分**：内置 MIT 许可 `效率 / 画质` 两档 mpv 着色器，支持在设置页与播放器内实时切换。
-- **AI 实时双语字幕**：支持挂载本地 `.srt` / `.vtt` 外挂字幕并按窗口批量翻译展示双语字幕（自定义兼容 OpenAI 接口）。
-- **M3U8 离线缓存中心**：支持明文及标准 AES-128 HLS 多线程分片缓存、断点续传、本地离线播放与空间清理（下载前强制执行 DRM 拦截校验）。
-
-### 5. 全功能漫画与小说阅读器
-- **漫画阅读器**：支持在线规则多话、本地 `.cbz` / `.zip` 及 WebDAV 远端漫画包直读；提供**条漫瀑布流 / 日漫右翻 / 双页对开**三模式、后 3 页静默预加载、单话离线缓存与**章节内一键换源**。
-- **小说阅读器**：支持在线规则多章、本地 `.txt` / `.md` / `.epub`（纯 Dart 零依赖解析，支持 `toc.ncx` 与 EPUB3 `nav.xhtml`）；提供**上下滚动 / 左右分页**双模式、下章预载、护眼三配色、章节离线缓存与**章节内一键换源**。
-
-### 6. 多端云同步与桌面工具
-- **GitHub Gist 多端云同步**：显式白名单同步追更库、观看/阅读进度、规则仓库列表与基础偏好，自动排除所有 API Key、Token、私有库凭据与 Cookie。
-- **Windows 桌面控制中心**：零第三方依赖 Python GUI 工具，一键查看仓库/发布状态、跑分析与测试、推送发版。
+```text
+https://github.com/tao1801050815-debug/OmniVerse/releases/download/latest/apps.json
+```
 
 ---
 
-## 三端界面预览
+## 🖼️ 三端界面预览
 
 | 手机端 (390×844) | 平板端 (1024×1366) | Windows 桌面端 (1600×900) |
 | :---: | :---: | :---: |
@@ -62,28 +58,157 @@
 
 ---
 
-## 里程碑达成（M0 ~ M6 全部完成）
+## ✨ 核心功能
 
-- [x] **M0 ~ M2**：跨端工程底座、OLED 视觉系统、SQLite 7 表架构、Bangumi / TMDB 元数据、标准接口与网页解析引擎、原生播放器与本地书漫阅读器、四平台 CI 发版
-- [x] **M3 & 体验打磨**：无头媒体嗅探与 DRM 分流、可左右拖动底部导航栏、扩展规则仓库商店与一键测速、界面文案产品化精简、CI 抗限流加固
-- [x] **M4**：弹弹Play 实时弹幕与画布渲染、Anime4K GLSL 实时超分、AI 实时双语字幕、M3U8 离线缓存与下载中心、GitHub Gist 白名单多端云同步
-- [x] **M5**：在线书漫 JSON 规则引擎与一键换源、纯 Dart EPUB 解析器、网络漫画双页拼合与预加载、小说左右分页与章节离线缓存
-- [x] **M6**：Emby / Jellyfin 与 WebDAV / Alist 私有媒体库接入、桌面控制中心与全量 158 项测试收官
+### 1. 跨端自适应与交互体验
+- **三断点自适应布局**：手机端采用可**按住左右拖动切换**的悬浮底部导航栏（实时跟手滑块、跨项触感反馈、松手平滑落位）；平板竖屏自动切换紧凑侧栏；平板横屏与 Windows 桌面端展开完整侧栏。
+- **单页保活与零重影切换**：各频道页面独立渲染并保持滚动状态，切换顺滑无穿透。
+- **隐私数字密码锁**：支持设置本地 PIN 锁与切后台自动隐私遮罩。
+
+### 2. 统一元数据与同 IP 跨媒介联动
+- **Bangumi 免配置开箱即用**：内置每日新番放送表、详情聚合与同 IP 跨媒介关联（动画 ↔ 漫画 ↔ 轻小说一键互跳）。
+- **TMDB 影视榜单**：在设置页填入个人 Read Token 后，自动激活全球影视热榜与聚合搜索。
+- **跨端 SQLite 追更库**：统一记录想看/在追/已完结状态、多源绑定及精确播放/阅读断点。
+
+### 3. 可扩展多源引擎、规则仓库与私有媒体库
+- **扩展规则仓库商店**：自由添加多个自定义规则仓库订阅 URL，展示可选列表并自动比对版本号，支持一键**安装 / 更新 / 全部更新 / 卸载**。
+- **全谱系内容源支持**：
+  - **标准视频接口源**：兼容主流标准 JSON 影视点播接口。
+  - **网页解析规则**：纯 Dart XPath 解析，配合后台无头嗅探与 DRM 检测分流（明文 / 标准 AES-128 直进原生播放器，受保护内容安全降级至内嵌影院页）。
+  - **书漫解析规则**：统一 JSON 规则引擎，同时兼容 XPath 与 CSS 选择器，支持漫画图集与小说正文解析。
+  - **Emby / Jellyfin 私有库**：支持 API Key 或账号密码登录、自动分季与原盘直连硬解。
+  - **WebDAV / Alist 私有网盘**：支持 Basic Auth 与 `PROPFIND` 多级扫描，自动识别视频、漫画（含远端 `.cbz`/`.zip`）与小说（`.txt`/`.md`/`.epub`）。
+- **一键测速体检**：并发检测已安装各源的连通性与响应延迟（绿 / 黄 / 红状态标记）。
+
+### 4. 原生增强播放器（`media_kit` / `libmpv`）
+- **弹弹Play 实时弹幕**：纯 Dart v2 签名接入 + 支持导入本地 `.xml` 弹幕；高性能画布三轨防重叠渲染，支持透明度、字号、显示区域、倍速与进度拖动实时同步。
+- **Anime4K GLSL 实时超分**：内置 MIT 许可 `效率 / 画质` 两档 mpv 着色器，支持在设置页与播放器内实时切换。
+- **AI 实时双语字幕**：支持挂载本地 `.srt` / `.vtt` 字幕，并可接入自定义 OpenAI 兼容接口按窗口批量翻译双语字幕（带 LRU 缓存）。
+- **M3U8 离线缓存中心**：多线程并发下载明文 / 标准 AES-128 分片、本地重写离线播放清单、支持暂停/重试/删除与本地直播（下载前强制校验，自动拒绝受商业 DRM 保护流）。
+
+### 5. 全功能漫画与小说阅读器
+- **漫画阅读器**：支持在线规则、本地 `.cbz` / `.zip` 及 WebDAV 远端漫画包；提供**条漫瀑布流 / 日漫右翻 / 双页对开**三模式、后 3 页静默预加载、单话离线缓存与**章节内一键换源**。
+- **小说阅读器**：支持在线规则、本地 `.txt` / `.md` / `.epub`（纯 Dart 零依赖解析，支持 `toc.ncx` 与 EPUB3 `nav.xhtml`）；提供**上下滚动 / 左右分页**双模式、护眼三套配色、下章静默预载、章节离线缓存与**章节内一键换源**。
+
+### 6. 多端云同步
+- **GitHub Gist 白名单同步**：同步追更库、播放/阅读进度、规则仓库列表与基础偏好；**显式白名单机制严格排除所有 API Key、Token、私有库凭据、隐私锁哈希及 Cookie**。
 
 ---
 
-## 本地开发与验证
+## 🧩 规则仓库与自定义源指南
 
+OmniVerse 主程序不内置任何第三方站点，你可以在「源中心」自由添加以下任意来源：
+
+### 1. 规则仓库订阅（支持两种索引格式）
+在 **源中心 → 规则仓库 → 添加仓库** 中填入静态 JSON 地址（如 GitHub Raw / CDN 托管地址）：
+
+<details>
+<summary><b>格式 A：扁平目录索引（<code>index.json</code> + 同级 <code>&lt;name&gt;.json</code>）</b></summary>
+
+```json
+[
+  {
+    "name": "示例规则",
+    "version": "1.2",
+    "author": "maintainer",
+    "lastUpdate": 1733000000000
+  }
+]
+```
+> 填入仓库目录 URL 时会自动补全 `/index.json`；点击安装时按 `name` 自动拉取同级 `<name>.json`（或条目中的 `downloadUrl`）。
+
+</details>
+
+<details>
+<summary><b>格式 B：单文件合集 JSON（支持直接内联视频源 / 网页规则 / 书漫规则）</b></summary>
+
+```json
+{
+  "rules": [
+    {
+      "name": "示例视频接口",
+      "version": "1.0",
+      "apiUrl": "https://example.com/api.php/provide/vod/"
+    },
+    {
+      "name": "示例小说书源",
+      "version": "1.0",
+      "channel": "novel",
+      "baseUrl": "https://books.example.com",
+      "searchUrl": "https://books.example.com/search?q=@keyword",
+      "searchList": ".book-item",
+      "searchTitle": ".title",
+      "searchUrlSelector": "a@href",
+      "chapterList": "#chapters li a",
+      "chapterTitle": "",
+      "chapterUrlSelector": "@href",
+      "contentSelector": "#chapter-content"
+    }
+  ]
+}
+```
+
+</details>
+
+### 2. 可选增强项配置（全部为可选项，仅存本机）
+
+| 设置项 | 作用 | 是否必填 |
+| :--- | :--- | :--- |
+| **TMDB Read Token** | 激活发现页全球影视热榜与影视搜索 | 选填 |
+| **弹弹Play AppId / Secret** | 开启线上番剧弹幕自动匹配与拉取（不填仍可导入本地 `.xml` 弹幕） | 选填 |
+| **AI 字幕接口 / Key / 模型** | 为 `.srt` / `.vtt` 外挂字幕开启实时双语翻译 | 选填 |
+| **GitHub Gist Token / ID** | 开启多设备追更库、进度与规则仓库同步 | 选填 |
+
+---
+
+## 🛠️ 本地开发与验证
+
+### 环境要求
+- Flutter `stable`（Dart `>= 3.4.0`）
+- Windows 编译需 Visual Studio C++ 桌面开发工作负载；iOS 打包需 macOS + Xcode（也可直接依托本项目 GitHub Actions 云端自动构建四端产物）
+
+### 常用命令
 ```bash
+# 拉取依赖
 flutter pub get
+
+# 静态代码检查
 flutter analyze --no-fatal-infos
+
+# 运行全部 158 项测试（含 14 组单元/组件测试与三端 Golden 预览图）
 flutter test
+```
+
+### 核心目录概览
+```text
+lib/
+├── core/
+│   ├── danmaku/      # 弹弹Play 签名客户端与 JSON/XML 解析
+│   ├── metadata/     # Bangumi / TMDB 双元数据客户端
+│   ├── models/       # 跨四频道统一数据模型
+│   ├── platform/     # 三断点自适应外壳与可拖动底部导航栏
+│   ├── player/       # Anime4K GLSL 着色器管理
+│   ├── readers/      # 纯 Dart EPUB 解析与 HTML 正文清洗
+│   ├── services/     # M3U8 离线下载、AI 双语字幕、Gist 云同步、更新检测
+│   ├── sources/      # 标准视频源 / 网页解析 / 书漫规则 / Emby / WebDAV / 嗅探与 DRM 检测 / 规则仓库
+│   └── storage/      # 跨端 SQLite 7 表数据库与本地偏好仓库
+└── features/
+    ├── discover/     # 发现页与每日新番放送表
+    ├── detail/       # 作品详情、同 IP 跨媒介关联与多路播放分发
+    ├── player/       # 原生播放器与 Canvas 弹幕层
+    ├── comic/        # 条漫 / 日漫 / 双页对开漫画阅读器
+    ├── novel/        # 滚动 / 左右分页小说阅读器
+    ├── theater/      # 内嵌影院兜底播放页
+    ├── sources/      # 源中心与扩展规则仓库商店
+    ├── downloads/    # 视频与书漫离线缓存中心
+    ├── library/      # 追更库
+    └── settings/     # 偏好、凭证、隐私锁与云同步
 ```
 
 ---
 
-## 安全与合规声明
+## ⚖️ 安全与合规声明
 
-- 本项目**不内置任何影视/动漫/漫画/小说片源与第三方规则仓库地址**，所有数据源均由用户自行添加与管理。
-- 严格遵循合规边界：**不绕过、不解密任何商业 DRM**，**不拦截平台广告**，**不去除平台水印**，**不提供受保护内容离线缓存**。
-- 所有用户自行填写的第三方 API Key（TMDB / 弹弹Play / AI 字幕 / Gist Token）、私有库凭据、隐私锁哈希及本机 Cookie **仅保存在本机**，绝不随云同步上传。
+- 本项目**不内置任何影视、动漫、漫画、小说片源及第三方规则仓库地址**，所有数据源均由用户自行添加与管理。
+- 严格遵循合规边界：**不绕过、不解密任何商业 DRM**（Widevine / FairPlay / PlayReady / ChinaDRM），**不拦截平台广告**，**不去除平台水印**，**不提供受保护内容离线缓存**。
+- 所有用户自行填写的第三方 API Key、私有媒体库凭据、隐私锁哈希及本机 Cookie **仅保存在设备本地**，绝不上传至任何第三方服务器或云同步通道。
