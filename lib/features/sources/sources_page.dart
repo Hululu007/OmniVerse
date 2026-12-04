@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/models/media_channel.dart';
 import '../../core/models/source_config.dart';
 import '../../core/providers/app_providers.dart';
+import '../../core/sources/book_rule/book_rule_adapter.dart';
 import '../../core/sources/kazumi/kazumi_adapter.dart';
 import '../../core/sources/store/rule_repo_client.dart';
 import '../../core/theme/omni_theme.dart';
@@ -40,7 +41,8 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
   }
 
   Future<void> _probeAll() async {
-    final list = ref.read(sourcesProvider).valueOrNull ?? const <SourceConfig>[];
+    final list =
+        ref.read(sourcesProvider).valueOrNull ?? const <SourceConfig>[];
     if (list.isEmpty) {
       _toast('还没有可测速的规则源');
       return;
@@ -274,6 +276,8 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
         final map = <String, dynamic>{
           for (final entry in item.entries) entry.key.toString(): entry.value,
         };
+        // 书漫规则走独立入口与适配器，避免被误装成番剧网页解析规则
+        if (BookRule.looksLikeBookRule(map)) continue;
         final rule = KazumiRule.fromJson(map);
         if (rule.searchURL.isEmpty || rule.searchList.isEmpty) continue;
         await ref.read(sourcesProvider.notifier).upsert(
@@ -283,6 +287,109 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
                 name: rule.name,
                 channels: const {MediaChannel.anime, MediaChannel.video},
                 configJson: jsonEncode(map),
+                updatedAtMs: now,
+              ),
+            );
+        imported++;
+      } catch (_) {
+        // 单条规则字段缺失时跳过，不影响其余规则导入
+      }
+    }
+    return (imported: imported, error: null);
+  }
+
+  /// 书漫解析规则导入：支持单个 / 批量 JSON 粘贴（漫画与小说共用一套规则）
+  Future<void> _importBookRulesDialog() async {
+    final jsonCtrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('导入书漫解析规则'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: jsonCtrl,
+              maxLines: 7,
+              decoration: const InputDecoration(
+                hintText: '粘贴单个书漫规则 JSON，或 JSON 数组批量导入\n'
+                    '（支持 channel / searchList / chapterList / imageList / contentSelector）',
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (jsonCtrl.text.trim().isEmpty) return;
+              Navigator.pop(ctx, true);
+            },
+            child: const Text('导入'),
+          ),
+        ],
+      ),
+    );
+    final raw = jsonCtrl.text.trim();
+    jsonCtrl.dispose();
+    if (confirmed != true || !mounted) return;
+
+    final result = await _importBookRuleJson(raw);
+    if (!mounted) return;
+    if (result.imported > 0) {
+      _toast('已导入 ${result.imported} 条书漫解析规则');
+    } else {
+      _toast(result.error ?? '未找到可导入的书漫规则');
+    }
+  }
+
+  Future<({int imported, String? error})> _importBookRuleJson(
+      String raw) async {
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(raw);
+    } catch (_) {
+      return (imported: 0, error: 'JSON 格式无效，请检查粘贴内容');
+    }
+
+    dynamic listSource = decoded;
+    if (decoded is Map) {
+      for (final key in const ['rules', 'data', 'list', 'items', 'sources']) {
+        final value = decoded[key];
+        if (value is List) {
+          listSource = value;
+          break;
+        }
+      }
+      // 兼容 { name: "...", rule: { ... } } 包装
+      final nested = decoded['rule'];
+      if (listSource == decoded && nested is Map) {
+        listSource = nested;
+      }
+    }
+    final items = listSource is List ? listSource : [listSource];
+
+    var imported = 0;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    for (var i = 0; i < items.length; i++) {
+      final item = items[i];
+      if (item is! Map) continue;
+      final map = <String, dynamic>{
+        for (final entry in item.entries) entry.key.toString(): entry.value,
+      };
+      if (!BookRule.looksLikeBookRule(map)) continue;
+      try {
+        final rule = BookRule.fromJson(map);
+        await ref.read(sourcesProvider.notifier).upsert(
+              SourceConfig(
+                id: 'book_${now}_$i',
+                kind: SourceKind.bookRule,
+                name: rule.name,
+                channels: {rule.mediaChannel},
+                configJson: jsonEncode({...map, 'name': rule.name}),
                 updatedAtMs: now,
               ),
             );
@@ -314,7 +421,7 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
   Future<void> _openLocalNovel() async {
     final res = await FilePicker.platform.pickFiles(
       type: FileType.custom,
-      allowedExtensions: ['txt', 'md'],
+      allowedExtensions: ['txt', 'md', 'epub'],
     );
     final path = res?.files.single.path;
     final name = res?.files.single.name ?? '本地小说';
@@ -457,6 +564,12 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
                     onTap: _importRulesDialog,
                   ),
                   _QuickActionGlass(
+                    icon: CupertinoIcons.doc_text,
+                    label: '+ 书漫解析规则',
+                    color: const Color(0xFF5CE1E6),
+                    onTap: _importBookRulesDialog,
+                  ),
+                  _QuickActionGlass(
                     icon: CupertinoIcons.collections,
                     label: '读本地漫画 (.cbz)',
                     color: const Color(0xFFFFCC5C),
@@ -464,7 +577,7 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
                   ),
                   _QuickActionGlass(
                     icon: CupertinoIcons.book,
-                    label: '读本地小说 (.txt)',
+                    label: '读本地小说 (.txt/.epub)',
                     color: const Color(0xFF4ADE80),
                     onTap: _openLocalNovel,
                   ),
@@ -518,9 +631,7 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
                   }
 
                   return Column(
-                    children: list
-                        .map((s) => _buildSourceRow(s))
-                        .toList(),
+                    children: list.map((s) => _buildSourceRow(s)).toList(),
                   );
                 },
               ),

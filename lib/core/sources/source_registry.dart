@@ -1,5 +1,6 @@
 import '../models/media_channel.dart';
 import '../models/source_config.dart';
+import 'book_rule/book_rule_adapter.dart';
 import 'kazumi/kazumi_adapter.dart';
 import 'maccms/maccms_adapter.dart';
 import 'source_adapter.dart';
@@ -19,6 +20,12 @@ class SourceRegistry {
         SourceKind.kazumi => KazumiAdapter.fromConfigJson(
             id: cfg.id,
             configJson: cfg.configJson,
+          ),
+        SourceKind.bookRule => BookRuleAdapter.fromConfigJson(
+            id: cfg.id,
+            name: cfg.name,
+            configJson: cfg.configJson,
+            channels: cfg.channels,
           ),
         _ => null,
       };
@@ -42,7 +49,9 @@ class SourceRegistry {
 
     final futures = adapters.map((adapter) async {
       try {
-        return await adapter.search(keyword).timeout(const Duration(seconds: 8));
+        return await adapter
+            .search(keyword)
+            .timeout(const Duration(seconds: 8));
       } catch (_) {
         return const <SearchHit>[];
       }

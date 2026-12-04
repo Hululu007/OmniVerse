@@ -128,6 +128,11 @@ class M3u8DownloaderService extends ChangeNotifier {
       final rows = await OmniDatabase.instance.listDownloads();
       final restored = <DownloadRecord>[];
       for (final row in rows) {
+        // 漫画 / 小说离线缓存由阅读器与缓存中心直接管理，不进入 M3U8 任务队列
+        if (row.channel != MediaChannel.video &&
+            row.channel != MediaChannel.anime) {
+          continue;
+        }
         if (row.status == 'downloading') {
           final paused = row.copyWith(status: 'paused');
           restored.add(paused);

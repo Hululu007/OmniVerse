@@ -22,7 +22,7 @@ jobs:
           channel: 'stable'
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
-      - run: flutter test test/models_test.dart test/drm_detector_test.dart test/maccms_parser_test.dart test/kazumi_rule_test.dart test/rule_repo_client_test.dart test/tab_switch_test.dart test/official_adapters_test.dart test/sniffer_filter_test.dart test/danmaku_client_test.dart test/subtitle_and_m3u8_test.dart test/cloud_sync_payload_test.dart
+      - run: flutter test test/models_test.dart test/drm_detector_test.dart test/maccms_parser_test.dart test/kazumi_rule_test.dart test/rule_repo_client_test.dart test/tab_switch_test.dart test/official_adapters_test.dart test/sniffer_filter_test.dart test/danmaku_client_test.dart test/subtitle_and_m3u8_test.dart test/cloud_sync_payload_test.dart test/book_rule_adapter_test.dart test/epub_parser_test.dart
       - name: Install CJK font and render responsive UI preview screenshots
         run: |
           sudo apt-get update -qq

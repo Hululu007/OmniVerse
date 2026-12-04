@@ -4,6 +4,7 @@ import 'package:dio/dio.dart';
 
 import '../../models/media_channel.dart';
 import '../../models/source_config.dart';
+import '../book_rule/book_rule_adapter.dart';
 import '../kazumi/kazumi_adapter.dart';
 
 /// 规则仓库（扩展商店）中的单条规则条目
@@ -48,7 +49,8 @@ class RuleRepoEntry {
     this.useNativePlayer,
   });
 
-  bool get hasInlineRule => inlineRuleJson != null && inlineRuleJson!.isNotEmpty;
+  bool get hasInlineRule =>
+      inlineRuleJson != null && inlineRuleJson!.isNotEmpty;
 
   @override
   String toString() => 'RuleRepoEntry($name v$version, ${kind.key})';
@@ -171,11 +173,26 @@ class RuleRepoClient {
   /// 条目自身是否已经携带完整规则（模式 B）
   Map<String, dynamic>? _inlineRuleOf(Map<String, dynamic> map) {
     final apiUrl = (map['apiUrl'] ?? '').toString().trim();
-    final searchUrl = (map['searchURL'] ?? '').toString().trim();
+    final searchUrl =
+        (map['searchURL'] ?? map['searchUrl'] ?? '').toString().trim();
     final searchList = (map['searchList'] ?? '').toString().trim();
-    if (apiUrl.isEmpty && (searchUrl.isEmpty || searchList.isEmpty)) {
+    final isBookRule = BookRule.looksLikeBookRule(map);
+    final hasBookBody = isBookRule &&
+        ((map['chapterList'] ?? '').toString().trim().isNotEmpty ||
+            (map['imageList'] ?? map['images'] ?? '')
+                .toString()
+                .trim()
+                .isNotEmpty ||
+            (map['contentSelector'] ?? map['content'] ?? '')
+                .toString()
+                .trim()
+                .isNotEmpty);
+    if (apiUrl.isEmpty &&
+        !hasBookBody &&
+        (searchUrl.isEmpty || searchList.isEmpty)) {
       return null;
     }
+    if (isBookRule && searchUrl.isEmpty && !hasBookBody) return null;
     return Map<String, dynamic>.from(map);
   }
 
@@ -183,12 +200,22 @@ class RuleRepoClient {
     if ((map['apiUrl'] ?? '').toString().trim().isNotEmpty) {
       return SourceKind.maccms;
     }
-    final searchUrl = (map['searchURL'] ?? '').toString().trim();
+    final explicit = (map['kind'] ?? map['type'] ?? '').toString().trim();
+    final explicitLower = explicit.toLowerCase();
+    if (explicitLower == 'bookrule' ||
+        explicitLower == 'comic' ||
+        explicitLower == 'novel') {
+      return SourceKind.bookRule;
+    }
+    if (BookRule.looksLikeBookRule(map)) {
+      return SourceKind.bookRule;
+    }
+    final searchUrl =
+        (map['searchURL'] ?? map['searchUrl'] ?? '').toString().trim();
     final searchList = (map['searchList'] ?? '').toString().trim();
     if (searchUrl.isNotEmpty && searchList.isNotEmpty) {
       return SourceKind.kazumi;
     }
-    final explicit = (map['kind'] ?? map['type'] ?? '').toString().trim();
     for (final kind in SourceKind.values) {
       if (kind.key == explicit) return kind;
     }
@@ -214,11 +241,22 @@ class RuleRepoClient {
         }
       }
     }
-    if (parsed.isEmpty) parsed.addAll(_defaultChannels(kind));
+    if (parsed.isEmpty) parsed.addAll(_defaultChannels(kind, map));
     return parsed;
   }
 
-  Set<MediaChannel> _defaultChannels(SourceKind kind) {
+  Set<MediaChannel> _defaultChannels(
+    SourceKind kind, [
+    Map<String, dynamic>? rule,
+  ]) {
+    if (kind == SourceKind.bookRule) {
+      final channel = (rule?['channel'] ?? rule?['channels'] ?? '')
+          .toString()
+          .toLowerCase();
+      return channel.contains('novel') || channel.contains('小说')
+          ? const {MediaChannel.novel}
+          : const {MediaChannel.comic};
+    }
     return switch (kind) {
       SourceKind.maccms => const {MediaChannel.video, MediaChannel.anime},
       SourceKind.kazumi => const {MediaChannel.anime, MediaChannel.video},
@@ -379,9 +417,19 @@ class RuleRepoClient {
     }
     final kind = _detectKind(normalized);
     final now = DateTime.now().millisecondsSinceEpoch;
-    final channels = entry.channels.isEmpty
-        ? _defaultChannels(kind)
+    var channels = entry.channels.isEmpty
+        ? _defaultChannels(kind, normalized)
         : entry.channels;
+    if (kind == SourceKind.bookRule) {
+      final bookRule = BookRule.fromJson(normalized);
+      final bookChannels = channels
+          .where(
+            (channel) =>
+                channel == MediaChannel.comic || channel == MediaChannel.novel,
+          )
+          .toSet();
+      channels = bookChannels.isEmpty ? {bookRule.mediaChannel} : bookChannels;
+    }
 
     return SourceConfig(
       id: existing?.id ?? buildStoreId(entry.name),
@@ -397,16 +445,38 @@ class RuleRepoClient {
     );
   }
 
-  /// 依规则内容判定源类型：含 `apiUrl` 为视频接口源，否则按网页解析规则校验
+  /// 依规则内容判定源类型：含 `apiUrl` 为视频接口源，书漫规则按解析字段识别
   SourceKind _detectKind(Map<String, dynamic> rule) {
     if ((rule['apiUrl'] ?? '').toString().trim().isNotEmpty) {
       return SourceKind.maccms;
+    }
+    if (BookRule.looksLikeBookRule(rule)) {
+      // 书漫规则至少需要目录 / 正文 / 图片之一，或显式声明频道
+      final hasBookField = [
+        'chapterList',
+        'imageList',
+        'images',
+        'contentSelector',
+        'content',
+        'novelContent',
+      ].any((key) => (rule[key] ?? '').toString().trim().isNotEmpty);
+      final explicit =
+          (rule['kind'] ?? rule['type'] ?? '').toString().trim().toLowerCase();
+      final hasChannel = (rule['channel'] ?? rule['channels'] ?? '')
+          .toString()
+          .trim()
+          .isNotEmpty;
+      if (hasBookField || hasChannel || explicit == 'bookrule') {
+        return SourceKind.bookRule;
+      }
     }
     final parsed = KazumiRule.fromJson(rule);
     if (parsed.searchURL.isNotEmpty && parsed.searchList.isNotEmpty) {
       return SourceKind.kazumi;
     }
-    throw const FormatException('规则内容缺少 apiUrl 或 searchURL / searchList 字段');
+    throw const FormatException(
+      '规则内容缺少 apiUrl、searchURL / searchList 或书漫解析字段',
+    );
   }
 
   /// 稳定的仓库源 ID：`store_<规范化名称>`
@@ -496,7 +566,8 @@ class RuleRepoClient {
       final decoded = jsonDecode(config.configJson);
       if (decoded is! Map) return null;
       final apiUrl = (decoded['apiUrl'] ?? '').toString().trim();
-      final baseURL = (decoded['baseURL'] ?? '').toString().trim();
+      final baseURL =
+          (decoded['baseURL'] ?? decoded['baseUrl'] ?? '').toString().trim();
       final target = apiUrl.isNotEmpty ? apiUrl : baseURL;
       if (target.isEmpty) return null;
       final lower = target.toLowerCase();

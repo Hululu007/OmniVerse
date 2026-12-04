@@ -11,6 +11,8 @@ import '../../core/sources/source_registry.dart';
 import '../../core/theme/omni_theme.dart';
 import '../../core/widgets/glass_components.dart';
 import '../../core/widgets/poster_artwork.dart';
+import '../comic/comic_reader_page.dart';
+import '../novel/novel_reader_page.dart';
 import '../player/native_player_page.dart';
 import '../theater/official_theater_page.dart';
 
@@ -144,13 +146,23 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
     await _dispatchPlayable(resource, adapter, list, index);
   }
 
-  /// 依据解析结果选择消费者：原生播放器 / 无头嗅探 / 官方影院
+  /// 依据解析结果选择消费者：原生播放器 / 无头嗅探 / 官方影院 / 漫画 / 小说
   Future<void> _dispatchPlayable(
     PlayableResource resource,
     SourceAdapter adapter,
     List<EpisodeRef> list,
     int index,
   ) async {
+    if (resource is ComicPages) {
+      await _openComicReader(resource, adapter, list, index);
+      return;
+    }
+
+    if (resource is NovelChapter) {
+      await _openNovelReader(resource, adapter, list, index);
+      return;
+    }
+
     if (resource is NativeStream) {
       await _openNativePlayer(resource, list, index);
       return;
@@ -223,6 +235,51 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
           episodes: list,
           initialEpisodeIndex: index,
           onResolveEpisode: adapter?.resolve,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openComicReader(
+    ComicPages pages,
+    SourceAdapter adapter,
+    List<EpisodeRef> list,
+    int index,
+  ) async {
+    await Navigator.push(
+      context,
+      CupertinoPageRoute<void>(
+        builder: (_) => ComicReaderPage(
+          title: _work.title,
+          workId: _work.id,
+          sourceId: adapter.id,
+          episodes: list,
+          initialEpisodeIndex: index,
+          onResolveEpisode: adapter.resolve,
+          initialPages: pages.images,
+          initialHeaders: pages.headers,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openNovelReader(
+    NovelChapter chapter,
+    SourceAdapter adapter,
+    List<EpisodeRef> list,
+    int index,
+  ) async {
+    await Navigator.push(
+      context,
+      CupertinoPageRoute<void>(
+        builder: (_) => NovelReaderPage(
+          title: _work.title,
+          workId: _work.id,
+          sourceId: adapter.id,
+          episodes: list,
+          initialEpisodeIndex: index,
+          onResolveEpisode: adapter.resolve,
+          initialChapter: chapter,
         ),
       ),
     );

@@ -1,13 +1,19 @@
+import 'dart:io';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/models/media_channel.dart';
 import '../../core/models/source_config.dart';
 import '../../core/services/m3u8_downloader_service.dart';
+import '../../core/storage/omni_database.dart';
 import '../../core/theme/omni_theme.dart';
 import '../../core/widgets/glass_components.dart';
+import '../comic/comic_reader_page.dart';
+import '../novel/novel_reader_page.dart';
 import '../player/native_player_page.dart';
 
-/// 离线缓存中心：下载任务进度、暂停/取消/重试、离线播放与磁盘清理
+/// 离线缓存中心：视频 M3U8 任务、漫画话缓存与小说章节缓存统一管理
 class DownloadsPage extends StatefulWidget {
   const DownloadsPage({super.key});
 
@@ -18,19 +24,52 @@ class DownloadsPage extends StatefulWidget {
 class _DownloadsPageState extends State<DownloadsPage> {
   final M3u8DownloaderService _service = M3u8DownloaderService.instance;
   final Map<String, Future<int>> _sizeFutures = {};
+  List<DownloadRecord> _bookRecords = const [];
   bool _loading = true;
+  bool _started = false;
 
   @override
   void initState() {
     super.initState();
     _service.addListener(_onTasksChanged);
-    _load();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // 借助 TickerMode 感知 Tab 可见性：首次可见时加载，之后每次回到该页刷新书漫缓存
+    if (!TickerMode.of(context)) return;
+    if (!_started) {
+      _started = true;
+      _load();
+    } else {
+      _refreshBookRecords();
+    }
   }
 
   Future<void> _load() async {
     await _service.ensureLoaded();
+    await _refreshBookRecords();
     if (!mounted) return;
     setState(() => _loading = false);
+  }
+
+  Future<void> _refreshBookRecords() async {
+    List<DownloadRecord> books = const [];
+    try {
+      final all = await OmniDatabase.instance.listDownloads();
+      books = all
+          .where(
+            (record) =>
+                record.channel == MediaChannel.comic ||
+                record.channel == MediaChannel.novel,
+          )
+          .toList();
+    } catch (_) {
+      books = const [];
+    }
+    if (!mounted) return;
+    setState(() => _bookRecords = books);
   }
 
   void _onTasksChanged() {
@@ -148,6 +187,72 @@ class _DownloadsPageState extends State<DownloadsPage> {
     await _service.delete(record.id);
   }
 
+  Future<void> _openBookCache(DownloadRecord record) async {
+    if (record.channel == MediaChannel.comic) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ComicReaderPage(
+            title: record.title,
+            localDirectory: record.localPath,
+          ),
+        ),
+      );
+      return;
+    }
+    if (record.channel == MediaChannel.novel) {
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => NovelReaderPage(
+            title: record.title,
+            filePath: record.localPath,
+          ),
+        ),
+      );
+    }
+  }
+
+  Future<void> _deleteBookCache(DownloadRecord record) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('删除离线缓存'),
+        content: Text(
+          record.episodeLabel == null
+              ? '确定删除「${record.title}」的本地缓存？'
+              : '确定删除「${record.title} · ${record.episodeLabel}」的本地缓存？',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    try {
+      final path = record.localPath;
+      if (path.isNotEmpty) {
+        final file = File(path);
+        if (await file.exists()) {
+          await file.delete();
+        } else {
+          final dir = Directory(path);
+          if (await dir.exists()) {
+            await dir.delete(recursive: true);
+          }
+        }
+      }
+      await OmniDatabase.instance.deleteDownload(record.id);
+    } catch (_) {}
+    await _refreshBookRecords();
+  }
+
   String _statusLabel(DownloadRecord record) {
     return switch (record.status) {
       'queued' => '排队中',
@@ -185,6 +290,8 @@ class _DownloadsPageState extends State<DownloadsPage> {
   @override
   Widget build(BuildContext context) {
     final tasks = _service.tasks;
+    final books = _bookRecords;
+    final isEmpty = tasks.isEmpty && books.isEmpty;
     final isWide = MediaQuery.sizeOf(context).width >= 600;
 
     return GlassBackdrop(
@@ -194,7 +301,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
           children: [
             GlassPageHeader(
               title: '离线缓存',
-              subtitle: '明文 M3U8 分片缓存 · 自动拒绝受保护加密流',
+              subtitle: '视频分片 · 漫画话 · 小说章节统一离线管理',
               actions: [
                 GlassPressable(
                   onTap: _openLinkDialog,
@@ -234,9 +341,15 @@ class _DownloadsPageState extends State<DownloadsPage> {
             Expanded(
               child: _loading
                   ? const Center(
-                      child: CupertinoActivityIndicator(radius: 12),
+                      child: Text(
+                        '正在读取离线缓存…',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: OmniTheme.textSecondary,
+                        ),
+                      ),
                     )
-                  : tasks.isEmpty
+                  : isEmpty
                       ? _buildEmptyState(isWide)
                       : ListView.separated(
                           physics: OmniTheme.iosScrollPhysics,
@@ -246,11 +359,17 @@ class _DownloadsPageState extends State<DownloadsPage> {
                             18,
                             isWide ? 32 : 112,
                           ),
-                          itemCount: tasks.length,
+                          itemCount: books.length + tasks.length,
                           separatorBuilder: (_, __) =>
                               const SizedBox(height: 12),
-                          itemBuilder: (context, index) =>
-                              _buildTaskCard(tasks[index]),
+                          itemBuilder: (context, index) {
+                            if (index < books.length) {
+                              return _buildBookCard(books[index]);
+                            }
+                            return _buildTaskCard(
+                              tasks[index - books.length],
+                            );
+                          },
                         ),
             ),
           ],
@@ -281,7 +400,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
               ),
               const SizedBox(height: 6),
               const Text(
-                '点击右上角「+」粘贴明文 .m3u8 直链，或在播放器点「缓存本集」一键离线',
+                '点击右上角「+」粘贴明文 .m3u8 直链，或在播放器 / 漫画 / 小说阅读器点「缓存」一键离线',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 12.5,
@@ -290,6 +409,108 @@ class _DownloadsPageState extends State<DownloadsPage> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBookCard(DownloadRecord record) {
+    final isComic = record.channel == MediaChannel.comic;
+    final color = isComic
+        ? OmniTheme.channelColor(MediaChannel.comic)
+        : OmniTheme.channelColor(MediaChannel.novel);
+    final completed = record.status == 'completed';
+    return GlassPressable(
+      onTap: completed ? () => _openBookCache(record) : null,
+      pressedScale: 0.985,
+      child: GlassSurface(
+        borderRadius: 22,
+        blurSigma: 22,
+        opacity: 0.10,
+        borderOpacity: 0.16,
+        padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.16),
+                borderRadius: BorderRadius.circular(11),
+              ),
+              child: Icon(
+                isComic ? CupertinoIcons.collections : CupertinoIcons.book,
+                size: 19,
+                color: color,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    record.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    [
+                      if ((record.episodeLabel ?? '').isNotEmpty)
+                        record.episodeLabel!,
+                      isComic ? '漫画话缓存' : '小说章节缓存',
+                      completed ? '已完成' : _statusLabel(record),
+                    ].join(' · '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: completed ? OmniTheme.success : color,
+                    ),
+                  ),
+                  if (completed) ...[
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        _buildTextAction(
+                          icon: CupertinoIcons.play_circle,
+                          label: '打开阅读',
+                          color: OmniTheme.accentCyan,
+                          onTap: () => _openBookCache(record),
+                        ),
+                        const Spacer(),
+                        _buildTextAction(
+                          icon: CupertinoIcons.trash,
+                          label: '删除',
+                          color: OmniTheme.danger,
+                          onTap: () => _deleteBookCache(record),
+                        ),
+                      ],
+                    ),
+                  ] else ...[
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        const Spacer(),
+                        _buildTextAction(
+                          icon: CupertinoIcons.trash,
+                          label: '删除',
+                          color: OmniTheme.danger,
+                          onTap: () => _deleteBookCache(record),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -324,9 +545,7 @@ class _DownloadsPageState extends State<DownloadsPage> {
                       ? CupertinoIcons.checkmark_seal_fill
                       : CupertinoIcons.film,
                   size: 19,
-                  color: completed
-                      ? OmniTheme.success
-                      : OmniTheme.accentCyan,
+                  color: completed ? OmniTheme.success : OmniTheme.accentCyan,
                 ),
               ),
               const SizedBox(width: 12),
