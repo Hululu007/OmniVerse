@@ -97,6 +97,13 @@ class ComicPages extends PlayableResource {
   });
 }
 
+/// 已下载到本地缓存的漫画压缩包（.cbz / .zip）→ 漫画阅读器离线直读
+class LocalComicArchive extends PlayableResource {
+  final String path;
+
+  const LocalComicArchive({required this.path});
+}
+
 /// 小说单章正文 → 小说阅读器
 class NovelChapter extends PlayableResource {
   final String title;

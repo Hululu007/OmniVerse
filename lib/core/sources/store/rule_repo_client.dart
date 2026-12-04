@@ -6,6 +6,8 @@ import '../../models/media_channel.dart';
 import '../../models/source_config.dart';
 import '../book_rule/book_rule_adapter.dart';
 import '../kazumi/kazumi_adapter.dart';
+import '../private/emby_adapter.dart';
+import '../private/webdav_adapter.dart';
 
 /// 规则仓库（扩展商店）中的单条规则条目
 class RuleRepoEntry {
@@ -495,43 +497,28 @@ class RuleRepoClient {
     return 'store_$hash';
   }
 
-  /// 源测速：视频接口源探测 `apiUrl`，网页解析规则探测 `baseURL`
+  /// 源测速：视频接口源探测 `apiUrl`，网页解析规则探测 `baseURL`；
+  /// Emby / Jellyfin 探测 `/System/Info/Public`，WebDAV / Alist 直接探测根地址。
   Future<SourceProbeResult> probeSourceLatency(SourceConfig config) async {
     final target = probeTargetOf(config);
     if (target == null) {
       return const SourceProbeResult(ok: false, error: '未找到可探测的地址');
     }
 
+    final headers = probeHeadersOf(config);
+    final method = probeMethodOf(config);
     final stopwatch = Stopwatch()..start();
     try {
-      final response = await _dio.head<dynamic>(
-        target,
-        options: Options(
-          responseType: ResponseType.plain,
-          followRedirects: true,
-          sendTimeout: _probeTimeout,
-          receiveTimeout: _probeTimeout,
-          validateStatus: (code) => code != null && code < 500,
-        ),
-      );
+      final response = await _sendProbe(method, target, headers);
       stopwatch.stop();
       return _resultFrom(response.statusCode, stopwatch.elapsedMilliseconds);
-    } on DioException catch (headError) {
-      // 部分站点不支持 HEAD，退回 GET 容错
+    } on DioException catch (primaryError) {
+      // 部分站点不支持 HEAD / PROPFIND，退回 GET 容错
       stopwatch
         ..reset()
         ..start();
       try {
-        final response = await _dio.get<dynamic>(
-          target,
-          options: Options(
-            responseType: ResponseType.plain,
-            followRedirects: true,
-            sendTimeout: _probeTimeout,
-            receiveTimeout: _probeTimeout,
-            validateStatus: (code) => code != null && code < 500,
-          ),
-        );
+        final response = await _sendProbe('GET', target, headers);
         stopwatch.stop();
         return _resultFrom(
           response.statusCode,
@@ -543,10 +530,35 @@ class RuleRepoClient {
           ok: false,
           latencyMs: stopwatch.elapsedMilliseconds,
           statusCode: getError.response?.statusCode,
-          error: getError.message ?? headError.message ?? '请求失败',
+          error: getError.message ?? primaryError.message ?? '请求失败',
         );
       }
     }
+  }
+
+  Future<Response<dynamic>> _sendProbe(
+    String method,
+    String target,
+    Map<String, String> headers,
+  ) {
+    return _dio.request<dynamic>(
+      target,
+      data: method == 'PROPFIND' ? _propfindProbeBody : null,
+      options: Options(
+        method: method,
+        responseType: ResponseType.plain,
+        followRedirects: true,
+        headers: {
+          ...headers,
+          if (method == 'PROPFIND') 'Depth': '0',
+          if (method == 'PROPFIND')
+            'Content-Type': 'application/xml; charset=utf-8',
+        },
+        sendTimeout: _probeTimeout,
+        receiveTimeout: _probeTimeout,
+        validateStatus: (code) => code != null && code < 500,
+      ),
+    );
   }
 
   SourceProbeResult _resultFrom(int? statusCode, int latencyMs) {
@@ -560,23 +572,77 @@ class RuleRepoClient {
     );
   }
 
+  static const String _propfindProbeBody =
+      '<?xml version="1.0" encoding="utf-8"?>'
+      '<d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/>'
+      '</d:prop></d:propfind>';
+
+  /// 测速使用的 HTTP 方法（纯函数）
+  String probeMethodOf(SourceConfig config) {
+    return switch (config.kind) {
+      SourceKind.emby => 'GET',
+      SourceKind.webdav => 'PROPFIND',
+      _ => 'HEAD',
+    };
+  }
+
+  /// 私有库测速请求头（纯函数）：Emby 带 `X-Emby-Token`，WebDAV 带 Basic Auth
+  Map<String, String> probeHeadersOf(SourceConfig config) {
+    try {
+      final decoded = jsonDecode(config.configJson);
+      if (decoded is! Map) return const {};
+      final map = <String, dynamic>{
+        for (final entry in decoded.entries) entry.key.toString(): entry.value,
+      };
+      if (config.kind == SourceKind.emby) {
+        final token =
+            (map['apiKey'] ?? map['accessToken'] ?? '').toString().trim();
+        return token.isEmpty ? const {} : {'X-Emby-Token': token};
+      }
+      if (config.kind == SourceKind.webdav) {
+        return WebDavSourceConfig.fromJson(map).authHeaders;
+      }
+    } catch (_) {
+      // 配置损坏时按无认证头探测
+    }
+    return const {};
+  }
+
   /// 取出测速目标地址（纯函数）
   String? probeTargetOf(SourceConfig config) {
     try {
       final decoded = jsonDecode(config.configJson);
       if (decoded is! Map) return null;
-      final apiUrl = (decoded['apiUrl'] ?? '').toString().trim();
+      final map = <String, dynamic>{
+        for (final entry in decoded.entries) entry.key.toString(): entry.value,
+      };
+      if (config.kind == SourceKind.emby) {
+        final serverUrl = EmbySourceConfig.normalizeServerUrl(
+          (map['serverUrl'] ?? '').toString(),
+        );
+        if (!_isHttpUrl(serverUrl)) return null;
+        return '$serverUrl/System/Info/Public';
+      }
+      if (config.kind == SourceKind.webdav) {
+        final baseUrl = WebDavSourceConfig.normalizeBaseUrl(
+          (map['baseUrl'] ?? '').toString(),
+        );
+        if (!_isHttpUrl(baseUrl)) return null;
+        return baseUrl;
+      }
+      final apiUrl = (map['apiUrl'] ?? '').toString().trim();
       final baseURL =
-          (decoded['baseURL'] ?? decoded['baseUrl'] ?? '').toString().trim();
+          (map['baseURL'] ?? map['baseUrl'] ?? '').toString().trim();
       final target = apiUrl.isNotEmpty ? apiUrl : baseURL;
       if (target.isEmpty) return null;
-      final lower = target.toLowerCase();
-      if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
-        return null;
-      }
-      return target;
+      return _isHttpUrl(target) ? target : null;
     } catch (_) {
       return null;
     }
+  }
+
+  bool _isHttpUrl(String raw) {
+    final lower = raw.toLowerCase();
+    return lower.startsWith('http://') || lower.startsWith('https://');
   }
 }

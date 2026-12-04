@@ -158,6 +158,20 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
       return;
     }
 
+    if (resource is LocalComicArchive) {
+      await Navigator.push(
+        context,
+        CupertinoPageRoute<void>(
+          builder: (_) => ComicReaderPage(
+            title: _work.title,
+            workId: _work.id,
+            archivePath: resource.path,
+          ),
+        ),
+      );
+      return;
+    }
+
     if (resource is NovelChapter) {
       await _openNovelReader(resource, adapter, list, index);
       return;

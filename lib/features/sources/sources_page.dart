@@ -10,6 +10,8 @@ import '../../core/models/source_config.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/sources/book_rule/book_rule_adapter.dart';
 import '../../core/sources/kazumi/kazumi_adapter.dart';
+import '../../core/sources/private/emby_adapter.dart';
+import '../../core/sources/private/webdav_adapter.dart';
 import '../../core/sources/store/rule_repo_client.dart';
 import '../../core/theme/omni_theme.dart';
 import '../../core/widgets/glass_components.dart';
@@ -401,6 +403,350 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
     return (imported: imported, error: null);
   }
 
+  /// 添加 Emby / Jellyfin 私有媒体库：支持直接填 API Key，
+  /// 也可切换为用户名 + 密码一键登录换取 AccessToken
+  Future<void> _addEmbySourceDialog() async {
+    final nameCtrl = TextEditingController();
+    final serverCtrl = TextEditingController();
+    final keyCtrl = TextEditingController();
+    final userCtrl = TextEditingController();
+    final passCtrl = TextEditingController();
+    var serverType = EmbySourceConfig.serverTypeEmby;
+    var useLogin = false;
+    var busy = false;
+    String? error;
+
+    final config = await showDialog<SourceConfig>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) {
+          Future<void> save() async {
+            final serverUrl =
+                EmbySourceConfig.normalizeServerUrl(serverCtrl.text);
+            if (serverUrl.isEmpty) {
+              setLocal(() => error = '请填写服务器地址');
+              return;
+            }
+            var apiKey = keyCtrl.text.trim();
+            var userId = '';
+            if (useLogin) {
+              final username = userCtrl.text.trim();
+              final password = passCtrl.text;
+              if (username.isEmpty || password.isEmpty) {
+                setLocal(() => error = '请填写用户名与密码');
+                return;
+              }
+              setLocal(() {
+                busy = true;
+                error = null;
+              });
+              try {
+                final auth = await EmbyAdapter.authenticateByName(
+                  serverUrl: serverUrl,
+                  username: username,
+                  password: password,
+                  serverType: serverType,
+                );
+                apiKey = auth.accessToken;
+                userId = auth.userId;
+              } catch (e) {
+                setLocal(() {
+                  busy = false;
+                  error = '登录失败：$e';
+                });
+                return;
+              }
+            } else if (apiKey.isEmpty) {
+              setLocal(() => error = '请填写 API Key，或切换为账号密码登录');
+              return;
+            }
+
+            final now = DateTime.now().millisecondsSinceEpoch;
+            final libraryName = nameCtrl.text.trim();
+            final isJellyfin =
+                serverType == EmbySourceConfig.serverTypeJellyfin;
+            final source = SourceConfig(
+              id: 'emby_$now',
+              kind: SourceKind.emby,
+              name: libraryName.isEmpty
+                  ? (isJellyfin ? 'Jellyfin 媒体库' : 'Emby 媒体库')
+                  : libraryName,
+              channels: const {MediaChannel.video, MediaChannel.anime},
+              configJson: jsonEncode(
+                EmbySourceConfig(
+                  serverUrl: serverUrl,
+                  apiKey: apiKey,
+                  userId: userId,
+                  serverType: serverType,
+                ).toJson(),
+              ),
+              updatedAtMs: now,
+            );
+            if (!ctx.mounted) return;
+            Navigator.pop(ctx, source);
+          }
+
+          return AlertDialog(
+            title: const Text('添加 Emby / Jellyfin'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: '名称（如：家庭影音库）',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: serverCtrl,
+                    keyboardType: TextInputType.url,
+                    decoration: const InputDecoration(
+                      labelText: '服务器地址（https://media.example.com）',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      const Text(
+                        '服务器类型',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: OmniTheme.textSecondary,
+                        ),
+                      ),
+                      ChoiceChip(
+                        label: const Text('Emby'),
+                        selected:
+                            serverType == EmbySourceConfig.serverTypeEmby,
+                        onSelected: busy
+                            ? null
+                            : (_) => setLocal(
+                                  () => serverType =
+                                      EmbySourceConfig.serverTypeEmby,
+                                ),
+                      ),
+                      ChoiceChip(
+                        label: const Text('Jellyfin'),
+                        selected: serverType ==
+                            EmbySourceConfig.serverTypeJellyfin,
+                        onSelected: busy
+                            ? null
+                            : (_) => setLocal(
+                                  () => serverType =
+                                      EmbySourceConfig.serverTypeJellyfin,
+                                ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          '用账号密码登录获取 Token',
+                          style: TextStyle(fontSize: 12.5),
+                        ),
+                      ),
+                      Switch(
+                        value: useLogin,
+                        onChanged: busy
+                            ? null
+                            : (value) => setLocal(() {
+                                  useLogin = value;
+                                  error = null;
+                                }),
+                      ),
+                    ],
+                  ),
+                  if (!useLogin)
+                    TextField(
+                      controller: keyCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'API Key / AccessToken',
+                      ),
+                    )
+                  else ...[
+                    TextField(
+                      controller: userCtrl,
+                      decoration: const InputDecoration(labelText: '用户名'),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: passCtrl,
+                      obscureText: true,
+                      decoration: const InputDecoration(labelText: '密码'),
+                    ),
+                  ],
+                  if (error != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      error!,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: OmniTheme.danger,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: busy ? null : () => Navigator.pop(ctx),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: busy ? null : save,
+                child: Text(busy ? '登录中…' : '保存'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    nameCtrl.dispose();
+    serverCtrl.dispose();
+    keyCtrl.dispose();
+    userCtrl.dispose();
+    passCtrl.dispose();
+
+    if (config == null || !mounted) return;
+    await ref.read(sourcesProvider.notifier).upsert(config);
+    if (mounted) _toast('已添加私有媒体库「${config.name}」');
+  }
+
+  /// 添加 WebDAV / Alist 私有媒体库（可选 Basic Auth 与根目录）
+  Future<void> _addWebDavSourceDialog() async {
+    final nameCtrl = TextEditingController();
+    final urlCtrl = TextEditingController();
+    final rootCtrl = TextEditingController(text: '/');
+    final userCtrl = TextEditingController();
+    final passCtrl = TextEditingController();
+    String? error;
+
+    final config = await showDialog<SourceConfig>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) {
+          void save() {
+            final baseUrl = WebDavSourceConfig.normalizeBaseUrl(urlCtrl.text);
+            if (baseUrl.isEmpty) {
+              setLocal(() => error = '请填写 WebDAV 地址');
+              return;
+            }
+            final now = DateTime.now().millisecondsSinceEpoch;
+            final libraryName = nameCtrl.text.trim();
+            Navigator.pop(
+              ctx,
+              SourceConfig(
+                id: 'webdav_$now',
+                kind: SourceKind.webdav,
+                name: libraryName.isEmpty ? 'WebDAV 媒体库' : libraryName,
+                channels: const {
+                  MediaChannel.video,
+                  MediaChannel.anime,
+                  MediaChannel.comic,
+                  MediaChannel.novel,
+                },
+                configJson: jsonEncode(
+                  WebDavSourceConfig(
+                    baseUrl: baseUrl,
+                    username: userCtrl.text.trim(),
+                    password: passCtrl.text,
+                    rootPath:
+                        WebDavSourceConfig.normalizeRootPath(rootCtrl.text),
+                  ).toJson(),
+                ),
+                updatedAtMs: now,
+              ),
+            );
+          }
+
+          return AlertDialog(
+            title: const Text('添加 WebDAV / Alist'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: '名称（如：家庭 NAS）',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: urlCtrl,
+                    keyboardType: TextInputType.url,
+                    decoration: const InputDecoration(
+                      labelText: 'WebDAV 地址（https://nas.example.com/dav）',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: rootCtrl,
+                    decoration: const InputDecoration(
+                      labelText: '根目录（默认 /）',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: userCtrl,
+                    decoration: const InputDecoration(
+                      labelText: '用户名（可选）',
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: passCtrl,
+                    obscureText: true,
+                    decoration: const InputDecoration(
+                      labelText: '密码（可选）',
+                    ),
+                  ),
+                  if (error != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      error!,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: OmniTheme.danger,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('取消'),
+              ),
+              FilledButton(onPressed: save, child: const Text('保存')),
+            ],
+          );
+        },
+      ),
+    );
+
+    nameCtrl.dispose();
+    urlCtrl.dispose();
+    rootCtrl.dispose();
+    userCtrl.dispose();
+    passCtrl.dispose();
+
+    if (config == null || !mounted) return;
+    await ref.read(sourcesProvider.notifier).upsert(config);
+    if (mounted) _toast('已添加私有媒体库「${config.name}」');
+  }
+
   Future<void> _openLocalComic() async {
     final res = await FilePicker.platform.pickFiles(
       type: FileType.custom,
@@ -568,6 +914,18 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
                     label: '+ 书漫解析规则',
                     color: const Color(0xFF5CE1E6),
                     onTap: _importBookRulesDialog,
+                  ),
+                  _QuickActionGlass(
+                    icon: CupertinoIcons.play_rectangle,
+                    label: '+ Emby / Jellyfin',
+                    color: const Color(0xFF8B5CF6),
+                    onTap: _addEmbySourceDialog,
+                  ),
+                  _QuickActionGlass(
+                    icon: CupertinoIcons.cloud,
+                    label: '+ WebDAV / Alist',
+                    color: const Color(0xFF38BDF8),
+                    onTap: _addWebDavSourceDialog,
                   ),
                   _QuickActionGlass(
                     icon: CupertinoIcons.collections,

@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:omniverse/app.dart';
@@ -236,5 +237,38 @@ void main() {
         );
       }
     }
+  });
+
+  testWidgets('私有媒体库快捷入口可打开 Emby / WebDAV 表单', (tester) async {
+    await _pumpPhoneApp(tester);
+    await tester.tap(find.byIcon(CupertinoIcons.cube_box));
+    await tester.pumpAndSettle();
+
+    expect(find.text('+ Emby / Jellyfin'), findsOneWidget);
+    expect(find.text('+ WebDAV / Alist'), findsOneWidget);
+
+    await tester.tap(find.text('+ Emby / Jellyfin'));
+    await tester.pumpAndSettle();
+    expect(find.text('添加 Emby / Jellyfin'), findsOneWidget);
+    expect(find.text('API Key / AccessToken'), findsOneWidget);
+
+    // 切换到账号密码一键登录
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    expect(find.text('用户名'), findsOneWidget);
+    expect(find.text('密码'), findsOneWidget);
+
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('+ WebDAV / Alist'));
+    await tester.pumpAndSettle();
+    expect(find.text('添加 WebDAV / Alist'), findsOneWidget);
+    expect(find.text('根目录（默认 /）'), findsOneWidget);
+    expect(find.text('密码（可选）'), findsOneWidget);
+
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 }

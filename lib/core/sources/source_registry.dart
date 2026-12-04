@@ -3,6 +3,8 @@ import '../models/source_config.dart';
 import 'book_rule/book_rule_adapter.dart';
 import 'kazumi/kazumi_adapter.dart';
 import 'maccms/maccms_adapter.dart';
+import 'private/emby_adapter.dart';
+import 'private/webdav_adapter.dart';
 import 'source_adapter.dart';
 
 /// 源注册与多源并发聚合搜索器
@@ -22,6 +24,18 @@ class SourceRegistry {
             configJson: cfg.configJson,
           ),
         SourceKind.bookRule => BookRuleAdapter.fromConfigJson(
+            id: cfg.id,
+            name: cfg.name,
+            configJson: cfg.configJson,
+            channels: cfg.channels,
+          ),
+        SourceKind.emby => EmbyAdapter.fromConfigJson(
+            id: cfg.id,
+            name: cfg.name,
+            configJson: cfg.configJson,
+            channels: cfg.channels,
+          ),
+        SourceKind.webdav => WebDavAdapter.fromConfigJson(
             id: cfg.id,
             name: cfg.name,
             configJson: cfg.configJson,
