@@ -9,15 +9,15 @@ import '../../core/models/media_channel.dart';
 import '../../core/models/source_config.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/sources/kazumi/kazumi_adapter.dart';
-import '../../core/sources/official/official_site_registry.dart';
+import '../../core/sources/store/rule_repo_client.dart';
 import '../../core/theme/omni_theme.dart';
 import '../../core/widgets/glass_components.dart';
 import '../comic/comic_reader_page.dart';
 import '../novel/novel_reader_page.dart';
-import 'official_site_hub_page.dart';
+import 'rule_store_page.dart';
 
-/// 源中心：支持添加视频接口源、粘贴/订阅导入网页解析规则、
-/// 本机官方站点登录同步，以及本地漫画(.cbz/.zip)与小说(.txt/.md)直读
+/// 源中心：规则仓库（扩展商店）、自定义视频源、粘贴/订阅导入网页解析规则，
+/// 以及本地漫画(.cbz/.zip)与小说(.txt/.md)直读
 class SourcesPage extends ConsumerStatefulWidget {
   const SourcesPage({super.key});
 
@@ -26,19 +26,62 @@ class SourcesPage extends ConsumerStatefulWidget {
 }
 
 class _SourcesPageState extends ConsumerState<SourcesPage> {
-  /// 各官方站点在本机 WebView 中的登录状态
-  Map<String, bool> _officialStatus = const {};
+  final RuleRepoClient _client = RuleRepoClient();
 
-  @override
-  void initState() {
-    super.initState();
-    _loadOfficialStatus();
+  /// 各源最近一次测速结果（key 为源 ID）
+  Map<String, SourceProbeResult> _probes = const {};
+  bool _probing = false;
+
+  Future<void> _openRuleStore() async {
+    await Navigator.push(
+      context,
+      CupertinoPageRoute<void>(builder: (_) => const RuleStorePage()),
+    );
   }
 
-  Future<void> _loadOfficialStatus() async {
-    final status = await OfficialSiteRegistry.localConnectionStatus();
+  Future<void> _probeAll() async {
+    final list = ref.read(sourcesProvider).valueOrNull ?? const <SourceConfig>[];
+    if (list.isEmpty) {
+      _toast('还没有可测速的规则源');
+      return;
+    }
+    setState(() => _probing = true);
+    final results = await Future.wait(
+      list.map((source) async {
+        final result = await _client.probeSourceLatency(source);
+        return MapEntry(source.id, result);
+      }),
+    );
     if (!mounted) return;
-    setState(() => _officialStatus = status);
+    setState(() {
+      _probes = {for (final entry in results) entry.key: entry.value};
+      _probing = false;
+    });
+  }
+
+  Future<void> _confirmRemove(SourceConfig source) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('卸载规则源'),
+        content: Text('确定要删除「${source.name}」吗？删除后可随时从规则仓库重新安装。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await ref.read(sourcesProvider.notifier).remove(source);
+    if (!mounted) return;
+    setState(() => _probes = {..._probes}..remove(source.id));
+    _toast('已删除「${source.name}」');
   }
 
   Future<void> _addInterfaceSourceDialog() async {
@@ -251,16 +294,6 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
     return (imported: imported, error: null);
   }
 
-  Future<void> _openOfficialHub(OfficialSiteAdapter adapter) async {
-    await Navigator.push(
-      context,
-      CupertinoPageRoute<void>(
-        builder: (_) => OfficialSiteHubPage(adapter: adapter),
-      ),
-    );
-    await _loadOfficialStatus();
-  }
-
   Future<void> _openLocalComic() async {
     final res = await FilePicker.platform.pickFiles(
       type: FileType.custom,
@@ -302,9 +335,24 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
     );
   }
 
+  Color _latencyColor(SourceProbeResult result) {
+    final ms = result.latencyMs;
+    if (!result.ok || ms == null) return OmniTheme.danger;
+    if (ms <= 400) return OmniTheme.success;
+    if (ms <= 2000) return OmniTheme.warning;
+    return OmniTheme.danger;
+  }
+
+  String _latencyLabel(SourceProbeResult result) {
+    final ms = result.latencyMs;
+    if (!result.ok) return '超时';
+    return ms == null ? '超时' : '${ms}ms';
+  }
+
   @override
   Widget build(BuildContext context) {
     final sourcesAsync = ref.watch(sourcesProvider);
+    final repoCount = ref.watch(omniSettingsProvider).ruleRepos.length;
     final isWide = MediaQuery.sizeOf(context).width >= 600;
 
     return GlassBackdrop(
@@ -316,12 +364,82 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
           children: [
             const GlassPageHeader(
               title: '源中心',
-              subtitle: '添加视频接口源 / 网页解析规则 · 本地漫画与小说直读',
+              subtitle: '规则仓库 · 自定义视频源 · 本地漫画与小说',
+            ),
+
+            // 规则仓库入口
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 4, 18, 16),
+              child: GlassPressable(
+                onTap: _openRuleStore,
+                pressedScale: 0.985,
+                child: GlassSurface(
+                  borderRadius: 22,
+                  blurSigma: 26,
+                  opacity: 0.10,
+                  borderOpacity: 0.22,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 15,
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          gradient: const LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [OmniTheme.accent, OmniTheme.accentCyan],
+                          ),
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                        child: const Icon(
+                          CupertinoIcons.square_stack_3d_up_fill,
+                          size: 21,
+                          color: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(width: 13),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              '规则仓库',
+                              style: TextStyle(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              repoCount == 0
+                                  ? '尚未订阅仓库 · 浏览并一键安装规则'
+                                  : '已订阅 $repoCount 个仓库 · 一键安装 / 更新 / 卸载',
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: OmniTheme.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Icon(
+                        CupertinoIcons.chevron_right,
+                        size: 16,
+                        color: OmniTheme.textTertiary,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
 
             // 快捷操作玻璃按钮组
             Padding(
-              padding: const EdgeInsets.fromLTRB(18, 4, 18, 18),
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
               child: Wrap(
                 spacing: 10,
                 runSpacing: 10,
@@ -354,48 +472,26 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
               ),
             ),
 
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 0, 20, 10),
-              child: Text(
-                '官方视频平台（本机登录 · DRM 自动切入影院模式）',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: OmniTheme.accentCyan,
-                ),
-              ),
-            ),
+            // 区块标题 + 一键测速
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18),
-              child: Wrap(
-                spacing: 10,
-                runSpacing: 10,
+              padding: const EdgeInsets.fromLTRB(20, 0, 18, 10),
+              child: Row(
                 children: [
-                  for (final adapter in OfficialSiteRegistry.all)
-                    _OfficialSiteGlassCard(
-                      name: adapter.displayName,
-                      subtitle: '追剧同步 · 影院模式',
-                      connected: _officialStatus[adapter.siteKey] ?? false,
-                      color: switch (adapter.siteKey) {
-                        'bilibili' => const Color(0xFFFF6BA9),
-                        'tencent' => const Color(0xFF5AC8FA),
-                        _ => const Color(0xFF34D399),
-                      },
-                      onTap: () => _openOfficialHub(adapter),
+                  const Expanded(
+                    child: Text(
+                      '已安装的规则源',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: OmniTheme.accentCyan,
+                      ),
                     ),
+                  ),
+                  _ProbeButton(
+                    busy: _probing,
+                    onTap: _probing ? null : _probeAll,
+                  ),
                 ],
-              ),
-            ),
-            const SizedBox(height: 22),
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 0, 20, 10),
-              child: Text(
-                '已安装的规则源',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: OmniTheme.accentCyan,
-                ),
               ),
             ),
             Padding(
@@ -410,7 +506,8 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
                       borderRadius: 20,
                       padding: const EdgeInsets.all(16),
                       child: const Text(
-                        '还没有添加在线源，点上方「+ 视频接口源」或「+ 网页解析规则」导入后，详情页和搜索页就会自动匹配可播放线路。',
+                        '还没有添加在线源：可在上方「规则仓库」浏览并一键安装，'
+                        '或用快捷入口手动导入视频接口源与网页解析规则。',
                         style: TextStyle(
                           fontSize: 12.5,
                           height: 1.5,
@@ -422,54 +519,145 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
 
                   return Column(
                     children: list
-                        .map(
-                          (s) => Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: GlassSurface(
-                              borderRadius: 18,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 10,
-                              ),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          s.name,
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 2),
-                                        Text(
-                                          '${s.kind.label} · ${s.channels.map((c) => c.label).join(" / ")}',
-                                          style: const TextStyle(
-                                            fontSize: 12,
-                                            color: OmniTheme.textSecondary,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                  CupertinoSwitch(
-                                    value: s.enabled,
-                                    activeTrackColor: OmniTheme.accent,
-                                    onChanged: (_) => ref
-                                        .read(sourcesProvider.notifier)
-                                        .toggleEnabled(s),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        )
+                        .map((s) => _buildSourceRow(s))
                         .toList(),
                   );
                 },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSourceRow(SourceConfig source) {
+    final probe = _probes[source.id];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: GlassSurface(
+        borderRadius: 18,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    source.name,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 2),
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          '${source.kind.label} · ${source.channels.map((c) => c.label).join(" / ")}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: OmniTheme.textSecondary,
+                          ),
+                        ),
+                      ),
+                      if (probe != null) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: _latencyColor(probe),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          _latencyLabel(probe),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: _latencyColor(probe),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            CupertinoSwitch(
+              value: source.enabled,
+              activeTrackColor: OmniTheme.accent,
+              onChanged: (_) =>
+                  ref.read(sourcesProvider.notifier).toggleEnabled(source),
+            ),
+            const SizedBox(width: 4),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => _confirmRemove(source),
+              child: const Padding(
+                padding: EdgeInsets.all(4),
+                child: Icon(
+                  CupertinoIcons.delete,
+                  size: 17,
+                  color: OmniTheme.textTertiary,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ProbeButton extends StatelessWidget {
+  final bool busy;
+  final VoidCallback? onTap;
+
+  const _ProbeButton({required this.busy, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return GlassPressable(
+      onTap: onTap,
+      pressedScale: 0.94,
+      child: GlassSurface(
+        borderRadius: 14,
+        blurSigma: 20,
+        tintColor: OmniTheme.accentCyan,
+        opacity: 0.09,
+        borderOpacity: 0.20,
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+        shadows: const [],
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (busy)
+              const SizedBox(
+                width: 12,
+                height: 12,
+                child: CircularProgressIndicator(
+                  strokeWidth: 1.6,
+                  valueColor:
+                      AlwaysStoppedAnimation<Color>(OmniTheme.accentCyan),
+                ),
+              )
+            else
+              const Icon(
+                CupertinoIcons.speedometer,
+                size: 13,
+                color: OmniTheme.accentCyan,
+              ),
+            const SizedBox(width: 5),
+            Text(
+              busy ? '测速中' : '一键测速',
+              style: const TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: OmniTheme.accentCyan,
               ),
             ),
           ],
@@ -512,82 +700,6 @@ class _QuickActionGlass extends StatelessWidget {
               style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _OfficialSiteGlassCard extends StatelessWidget {
-  final String name;
-  final String subtitle;
-  final bool connected;
-  final Color color;
-  final VoidCallback onTap;
-
-  const _OfficialSiteGlassCard({
-    required this.name,
-    required this.subtitle,
-    required this.connected,
-    required this.color,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final tag = connected ? '已配置本机连接' : '点此登录同步';
-    return SizedBox(
-      width: 196,
-      child: GlassPressable(
-        onTap: onTap,
-        child: GlassSurface(
-          borderRadius: 20,
-          tintColor: color,
-          opacity: 0.08,
-          borderOpacity: 0.20,
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 9,
-                    height: 9,
-                    decoration: BoxDecoration(
-                      color: connected ? OmniTheme.success : color,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const Spacer(),
-                  Text(
-                    tag,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: connected ? OmniTheme.success : color,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Text(
-                name,
-                style: const TextStyle(
-                  fontSize: 15.5,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                subtitle,
-                style: const TextStyle(
-                  fontSize: 11.5,
-                  color: OmniTheme.textSecondary,
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );

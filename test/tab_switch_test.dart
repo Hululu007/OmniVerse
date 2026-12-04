@@ -1,5 +1,4 @@
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:omniverse/app.dart';
@@ -37,9 +36,9 @@ Widget _wrapApp() {
 /// 各 Tab 页面独有的可见文案（避免与底栏 label 混淆）
 const _discoverText = '万象发现';
 const _libraryText = '跨设备同步你的追番、观影、书架与漫架';
-const _sourcesText = '添加视频接口源 / 网页解析规则 · 本地漫画与小说直读';
+const _sourcesText = '规则仓库 · 自定义视频源 · 本地漫画与小说';
 const _downloadsText = '离线缓存';
-const _settingsText = '凭证仅存本机 · iOS 液态毛玻璃风格';
+const _settingsText = '偏好设置 · 凭证仅存本机';
 
 Future<void> _pumpPhoneApp(WidgetTester tester) async {
   tester.view.devicePixelRatio = 2.0;
@@ -145,7 +144,7 @@ void main() {
 
     final renderedTexts = tester
         .widgetList<Text>(find.byType(Text))
-        .map((t) => '${t.data ?? ''}')
+        .map((t) => t.data ?? '')
         .join('\n');
 
     for (final banned in const [
@@ -163,6 +162,79 @@ void main() {
         isFalse,
         reason: '源中心不得出现第三方项目名或阶段标签：$banned',
       );
+    }
+  });
+
+  testWidgets('底部导航栏水平拖动可跟手切换 Tab 并精准落位', (tester) async {
+    await _pumpPhoneApp(tester);
+    expect(find.text(_discoverText), findsOneWidget);
+
+    // 从「发现」标签按住向右拖动，逐个跨入相邻槽位
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('发现')),
+    );
+    await tester.pump(const Duration(milliseconds: 16));
+    for (var i = 0; i < 4; i++) {
+      await gesture.moveBy(const Offset(25, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+
+    // 拖过第二个槽位时页面已经实时跟随切换，无需松手
+    expect(find.text(_libraryText), findsOneWidget);
+    expect(find.text(_discoverText), findsNothing);
+
+    for (var i = 0; i < 4; i++) {
+      await gesture.moveBy(const Offset(25, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    // 松手后落位到「缓存」，且依旧只有一个页面可见
+    expect(find.text(_downloadsText), findsOneWidget);
+    expect(find.text(_discoverText), findsNothing);
+    expect(find.text(_libraryText), findsNothing);
+    expect(find.text(_sourcesText), findsNothing);
+  });
+
+  testWidgets('五个主页面不出现风格自述与第三方平台文案', (tester) async {
+    await _pumpPhoneApp(tester);
+
+    const bannedWords = [
+      '毛玻璃',
+      '液态',
+      'Liquid Glass',
+      '玻璃风格',
+      '哔哩哔哩',
+      '腾讯视频',
+      '爱奇艺',
+      'Kazumi',
+      '苹果 CMS',
+    ];
+    const icons = [
+      CupertinoIcons.compass,
+      CupertinoIcons.bookmark,
+      CupertinoIcons.cube_box,
+      CupertinoIcons.arrow_down_circle,
+      CupertinoIcons.slider_horizontal_3,
+    ];
+
+    for (var i = 0; i < icons.length; i++) {
+      if (i > 0) {
+        await tester.tap(find.byIcon(icons[i]));
+        await tester.pumpAndSettle();
+      }
+      final renderedTexts = tester
+          .widgetList<Text>(find.byType(Text))
+          .map((t) => t.data ?? '')
+          .join('\n');
+      for (final banned in bannedWords) {
+        expect(
+          renderedTexts.contains(banned),
+          isFalse,
+          reason: '第 ${i + 1} 个主页面出现禁用文案：$banned',
+        );
+      }
     }
   });
 }

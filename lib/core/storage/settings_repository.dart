@@ -16,6 +16,14 @@ class OmniSettings {
   final String syncGistToken;
   final String syncGistId;
 
+  /// AI 双语字幕（OpenAI 兼容 Chat API），仅存本机、严禁云同步
+  final String aiApiBaseUrl;
+  final String aiApiKey;
+  final String aiModel;
+
+  /// 已订阅的规则仓库索引地址列表（按用户添加顺序，去重保存）
+  final List<String> ruleRepos;
+
   const OmniSettings({
     this.tmdbReadToken = '',
     this.dandanAppId = '',
@@ -28,6 +36,10 @@ class OmniSettings {
     this.appLockPinHash = '',
     this.syncGistToken = '',
     this.syncGistId = '',
+    this.aiApiBaseUrl = '',
+    this.aiApiKey = '',
+    this.aiModel = 'gpt-4o-mini',
+    this.ruleRepos = const [],
   });
 
   OmniSettings copyWith({
@@ -42,6 +54,10 @@ class OmniSettings {
     String? appLockPinHash,
     String? syncGistToken,
     String? syncGistId,
+    String? aiApiBaseUrl,
+    String? aiApiKey,
+    String? aiModel,
+    List<String>? ruleRepos,
   }) {
     return OmniSettings(
       tmdbReadToken: tmdbReadToken ?? this.tmdbReadToken,
@@ -55,6 +71,10 @@ class OmniSettings {
       appLockPinHash: appLockPinHash ?? this.appLockPinHash,
       syncGistToken: syncGistToken ?? this.syncGistToken,
       syncGistId: syncGistId ?? this.syncGistId,
+      aiApiBaseUrl: aiApiBaseUrl ?? this.aiApiBaseUrl,
+      aiApiKey: aiApiKey ?? this.aiApiKey,
+      aiModel: aiModel ?? this.aiModel,
+      ruleRepos: ruleRepos ?? this.ruleRepos,
     );
   }
 
@@ -70,6 +90,10 @@ class OmniSettings {
         'appLockPinHash': appLockPinHash,
         'syncGistToken': syncGistToken,
         'syncGistId': syncGistId,
+        'aiApiBaseUrl': aiApiBaseUrl,
+        'aiApiKey': aiApiKey,
+        'aiModel': aiModel,
+        'ruleRepos': ruleRepos,
       };
 
   factory OmniSettings.fromJson(Map<String, dynamic> json) {
@@ -85,7 +109,23 @@ class OmniSettings {
       appLockPinHash: (json['appLockPinHash'] ?? '').toString(),
       syncGistToken: (json['syncGistToken'] ?? '').toString(),
       syncGistId: (json['syncGistId'] ?? '').toString(),
+      aiApiBaseUrl: (json['aiApiBaseUrl'] ?? '').toString(),
+      aiApiKey: (json['aiApiKey'] ?? '').toString(),
+      aiModel: (json['aiModel'] ?? 'gpt-4o-mini').toString(),
+      ruleRepos: _parseRuleRepos(json['ruleRepos']),
     );
+  }
+
+  /// 旧版设置 JSON 没有 ruleRepos 字段，统一容错为空列表
+  static List<String> _parseRuleRepos(dynamic raw) {
+    if (raw is! List) return const [];
+    final result = <String>[];
+    for (final item in raw) {
+      final url = item?.toString().trim() ?? '';
+      if (url.isEmpty) continue;
+      if (!result.contains(url)) result.add(url);
+    }
+    return result;
   }
 }
 

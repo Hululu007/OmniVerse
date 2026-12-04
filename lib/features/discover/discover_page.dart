@@ -30,7 +30,7 @@ class _DiscoverItem {
 }
 
 /// 万象发现页：沉浸式首页布局（大封面轮播 + 实时 Bangumi 放送表 + 2:3 全幅海报墙）
-/// 结合 OLED 纯黑背景与高通透 iOS 液态毛玻璃组件
+/// 结合 OLED 纯黑背景与高通透玻璃组件
 class DiscoverPage extends ConsumerStatefulWidget {
   const DiscoverPage({super.key});
 

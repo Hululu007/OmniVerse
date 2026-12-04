@@ -9,8 +9,8 @@ permissions:
   contents: write
 
 env:
-  APP_DISPLAY_VERSION: '0.2.00'
-  APP_SEMVER: '0.2.0'
+  APP_DISPLAY_VERSION: '0.3.00'
+  APP_SEMVER: '0.3.0'
 
 jobs:
   analyze_and_test:
@@ -22,7 +22,7 @@ jobs:
           channel: 'stable'
       - run: flutter pub get
       - run: flutter analyze --no-fatal-infos
-      - run: flutter test test/models_test.dart test/drm_detector_test.dart test/maccms_parser_test.dart test/kazumi_rule_test.dart test/tab_switch_test.dart test/official_adapters_test.dart test/sniffer_filter_test.dart
+      - run: flutter test test/models_test.dart test/drm_detector_test.dart test/maccms_parser_test.dart test/kazumi_rule_test.dart test/rule_repo_client_test.dart test/tab_switch_test.dart test/official_adapters_test.dart test/sniffer_filter_test.dart test/danmaku_client_test.dart test/subtitle_and_m3u8_test.dart test/cloud_sync_payload_test.dart
       - name: Install CJK font and render responsive UI preview screenshots
         run: |
           sudo apt-get update -qq
@@ -202,7 +202,7 @@ jobs:
               "downloadURL": ipa_url,
               "androidDownloadURL": apk_url,
               "windowsDownloadURL": win_url,
-              "localizedDescription": "集正经影视、追番动漫、漫画与轻小说于一体的跨平台客户端，支持多源聚合、官方影院模式、弹幕与超分辨率。",
+              "localizedDescription": "集影视、动漫、漫画与小说阅读于一体的跨平台客户端，支持多源聚合与自定义规则仓库、规则一键选装与源测速、本地漫画小说直读。",
               "size": ipa_size,
               "versions": [
                   {

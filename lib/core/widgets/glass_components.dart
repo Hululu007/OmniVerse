@@ -6,7 +6,7 @@ import '../theme/omni_theme.dart';
 /// OLED 纯黑背景画布（让彩色封面海报成为视觉绝对主角，玻璃层直接折射下方封面光影）。
 ///
 /// 同时也是每个 Tab 页面的"独立不透明底色"：页面自身必须铺满该底色，
-/// 否则一旦上层出现半透明/毛玻璃合成，就会把下层页面的文字与海报透出来。
+/// 否则一旦上层出现半透明叠加，就会把下层页面的文字与海报透出来。
 class GlassBackdrop extends StatelessWidget {
   final Widget child;
 
@@ -21,7 +21,7 @@ class GlassBackdrop extends StatelessWidget {
   }
 }
 
-/// iOS 26 风格高通透液态毛玻璃表面（更低底色不透明度 + 强高斯模糊 + 清晰玻璃棱边）
+/// 高通透玻璃表面（更低底色不透明度 + 强高斯模糊 + 清晰棱边）
 class GlassSurface extends StatelessWidget {
   final Widget child;
   final double borderRadius;
@@ -138,7 +138,7 @@ class _GlassPressableState extends State<GlassPressable> {
         duration: const Duration(milliseconds: 140),
         curve: Curves.easeOutCubic,
         // 注意：这里刻意不使用 Opacity / AnimatedOpacity —— 子树内含 BackdropFilter，
-        // 叠加透明图层会破坏毛玻璃折射，按压反馈仅通过弹性缩放表达。
+        // 叠加透明图层会破坏背景折射，按压反馈仅通过弹性缩放表达。
         child: widget.child,
       ),
     );

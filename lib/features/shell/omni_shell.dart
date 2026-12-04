@@ -12,7 +12,7 @@ import '../settings/settings_page.dart';
 import '../sources/sources_page.dart';
 import 'app_lock_screen.dart';
 
-/// OmniVerse 统一中枢主外壳（iOS 液态毛玻璃导航 + 丝滑页面切换 + 隐私锁与防窥模糊遮罩）
+/// OmniVerse 统一中枢主外壳（通透玻璃导航 + 丝滑页面切换 + 隐私锁与防窥模糊遮罩）
 class OmniShell extends ConsumerStatefulWidget {
   final int initialIndex;
   final bool checkUpdateOnLaunch;

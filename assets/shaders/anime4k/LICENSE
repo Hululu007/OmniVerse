@@ -1,0 +1,36 @@
+MIT License
+
+Copyright (c) 2019-2024 bloc97 and the Anime4K contributors
+Copyright (c) 2024 OmniVerse
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+-------------------------------------------------------------------------------
+Anime4K / mpv GLSL hook 规范声明
+
+本目录下的 anime4k_fast.glsl 与 anime4k_hq.glsl 遵循 Anime4K 项目公开的
+高质量动漫图像放大与锐化思路（MIT 许可），并按 mpv user-shader hook 规范
+（https://mpv.io/manual/master/#options-glsl-shaders）重写为单 pass 轻量
+实现，供 libmpv / media_kit 通过 `glsl-shaders` 属性实时加载。
+
+- 每个着色器均以 `//!HOOK MAIN` + `//!BIND HOOKED` 声明挂载点与纹理绑定；
+- 着色器只读取 HOOKED 纹理、不访问任何外部资源，不做解密或版权规避；
+- 若当前平台后端（如某些移动端渲染管线）不支持 GLSL hook，播放器会
+  自动回退为原始画面，不影响正常播放。
+-------------------------------------------------------------------------------

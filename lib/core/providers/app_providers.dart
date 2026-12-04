@@ -111,6 +111,12 @@ class SourcesNotifier extends StateNotifier<AsyncValue<List<SourceConfig>>> {
     );
     await refresh();
   }
+
+  /// 卸载（删除）一条已安装源
+  Future<void> remove(SourceConfig source) async {
+    await OmniDatabase.instance.deleteSource(source.id);
+    await refresh();
+  }
 }
 
 final sourcesProvider =

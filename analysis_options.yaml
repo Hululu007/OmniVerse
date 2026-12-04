@@ -15,6 +15,11 @@ analyzer:
     - android/**
     - ios/**
     - windows/**
+  errors:
+    # Flutter 3.50 起 flutter/material.dart 与 flutter/cupertino.dart 被 SDK 标记弃用，
+    # 项目仍统一使用稳定的 Material / Cupertino 组件库。这里仅降级该迁移提示，
+    # 编译错误与业务告警不受影响。
+    deprecated_member_use: ignore
 
 linter:
   # The lint rules applied to this project can be customized in the

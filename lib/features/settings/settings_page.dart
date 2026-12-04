@@ -3,13 +3,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/services/app_update_service.dart';
+import '../../core/services/cloud_sync_service.dart';
 import '../../core/theme/omni_theme.dart';
 import '../../core/widgets/glass_components.dart';
 import '../shell/app_lock_screen.dart';
 
-/// 全局设置页：iOS 分组毛玻璃卡片 + CupertinoSwitch + 本机 API Key 配置
+/// 全局设置页：分组卡片 + CupertinoSwitch + 本机 API Key 配置
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
+
+  void _toast(BuildContext context, String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
 
   Future<void> _editTextSetting(
     BuildContext context, {
@@ -47,6 +54,58 @@ class SettingsPage extends ConsumerWidget {
     }
   }
 
+  Future<void> _runCloudSync(
+    BuildContext context,
+    WidgetRef ref, {
+    required bool push,
+  }) async {
+    final settings = ref.read(omniSettingsProvider);
+    if (settings.syncGistToken.trim().isEmpty) {
+      _toast(context, '请先填写 GitHub Token（仅需 gist 权限）');
+      return;
+    }
+    if (!push && settings.syncGistId.trim().isEmpty) {
+      _toast(context, '请先填写 Gist ID，或先执行一次云端备份');
+      return;
+    }
+
+    _toast(context, push ? '正在备份到云端…' : '正在从云端恢复合并…');
+    final service = CloudSyncService.instance;
+    if (push) {
+      final payload = await service.exportLocalPayload(settings: settings);
+      final result = await service.pushToGist(
+        token: settings.syncGistToken,
+        gistId: settings.syncGistId,
+        payload: payload,
+      );
+      if (!context.mounted) return;
+      if (result.success &&
+          settings.syncGistId.trim().isEmpty &&
+          (result.resolvedGistId ?? '').isNotEmpty) {
+        await ref.read(omniSettingsProvider.notifier).update(
+              (s) => s.copyWith(syncGistId: result.resolvedGistId),
+            );
+      }
+      if (!context.mounted) return;
+      _toast(context, result.message);
+      return;
+    }
+
+    final result = await service.pullFromGist(
+      token: settings.syncGistToken,
+      gistId: settings.syncGistId,
+    );
+    if (!context.mounted) return;
+    if (result.success) {
+      // 云端可能带来新的规则仓库 / 超分档位，重新载入本机设置以刷新界面
+      final latest = await ref.read(settingsRepositoryProvider).load();
+      if (!context.mounted) return;
+      await ref.read(omniSettingsProvider.notifier).update((_) => latest);
+    }
+    if (!context.mounted) return;
+    _toast(context, result.message);
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(omniSettingsProvider);
@@ -61,7 +120,7 @@ class SettingsPage extends ConsumerWidget {
           children: [
             const GlassPageHeader(
               title: '设置',
-              subtitle: '凭证仅存本机 · iOS 液态毛玻璃风格',
+              subtitle: '偏好设置 · 凭证仅存本机',
             ),
             _GlassSettingsGroup(
               title: '元数据与弹幕凭证',
@@ -97,6 +156,23 @@ class SettingsPage extends ConsumerWidget {
                     onSave: (v) => ref
                         .read(omniSettingsProvider.notifier)
                         .update((s) => s.copyWith(dandanAppId: v)),
+                  ),
+                ),
+                _GlassSettingRow(
+                  icon: CupertinoIcons.lock,
+                  iconColor: const Color(0xFFFF9F0A),
+                  title: '弹弹Play AppSecret',
+                  subtitle:
+                      settings.dandanAppSecret.isEmpty ? '未配置（仅存本机）' : '已配置',
+                  onTap: () => _editTextSetting(
+                    context,
+                    title: '配置弹弹Play AppSecret',
+                    hint: '输入弹弹Play AppSecret',
+                    initialValue: settings.dandanAppSecret,
+                    obscure: true,
+                    onSave: (v) => ref
+                        .read(omniSettingsProvider.notifier)
+                        .update((s) => s.copyWith(dandanAppSecret: v)),
                   ),
                 ),
               ],
@@ -145,13 +221,134 @@ class SettingsPage extends ConsumerWidget {
             ),
             const SizedBox(height: 18),
             _GlassSettingsGroup(
+              title: 'AI 双语字幕接口',
+              children: [
+                _GlassSettingRow(
+                  icon: CupertinoIcons.link,
+                  iconColor: const Color(0xFF64D2FF),
+                  title: '接口地址',
+                  subtitle: settings.aiApiBaseUrl.isEmpty
+                      ? '未配置（OpenAI 兼容 Chat API）'
+                      : settings.aiApiBaseUrl,
+                  onTap: () => _editTextSetting(
+                    context,
+                    title: '配置 AI 字幕接口地址',
+                    hint: '例如 https://api.example.com/v1',
+                    initialValue: settings.aiApiBaseUrl,
+                    onSave: (v) => ref
+                        .read(omniSettingsProvider.notifier)
+                        .update((s) => s.copyWith(aiApiBaseUrl: v)),
+                  ),
+                ),
+                _GlassSettingRow(
+                  icon: CupertinoIcons.lock,
+                  iconColor: const Color(0xFFFFD60A),
+                  title: 'API Key',
+                  subtitle: settings.aiApiKey.isEmpty ? '未配置（仅存本机）' : '已配置',
+                  onTap: () => _editTextSetting(
+                    context,
+                    title: '配置 AI 字幕 API Key',
+                    hint: '输入 API Key',
+                    initialValue: settings.aiApiKey,
+                    obscure: true,
+                    onSave: (v) => ref
+                        .read(omniSettingsProvider.notifier)
+                        .update((s) => s.copyWith(aiApiKey: v)),
+                  ),
+                ),
+                _GlassSettingRow(
+                  icon: CupertinoIcons.settings,
+                  iconColor: const Color(0xFFBF5AF2),
+                  title: '模型',
+                  subtitle: settings.aiModel.isEmpty
+                      ? 'gpt-4o-mini'
+                      : settings.aiModel,
+                  onTap: () => _editTextSetting(
+                    context,
+                    title: '配置翻译模型',
+                    hint: '例如 gpt-4o-mini',
+                    initialValue: settings.aiModel,
+                    onSave: (v) => ref
+                        .read(omniSettingsProvider.notifier)
+                        .update(
+                          (s) => s.copyWith(
+                            aiModel: v.isEmpty ? 'gpt-4o-mini' : v,
+                          ),
+                        ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            _GlassSettingsGroup(
+              title: '多端云同步',
+              children: [
+                _GlassSettingRow(
+                  icon: CupertinoIcons.cloud_upload,
+                  iconColor: OmniTheme.accentCyan,
+                  title: 'GitHub Token',
+                  subtitle: settings.syncGistToken.isEmpty
+                      ? '未配置（仅需 gist 权限）'
+                      : '已配置（仅存本机）',
+                  onTap: () => _editTextSetting(
+                    context,
+                    title: '配置 GitHub Token',
+                    hint: '输入仅含 gist 权限的 Token',
+                    initialValue: settings.syncGistToken,
+                    obscure: true,
+                    onSave: (v) => ref
+                        .read(omniSettingsProvider.notifier)
+                        .update((s) => s.copyWith(syncGistToken: v)),
+                  ),
+                ),
+                _GlassSettingRow(
+                  icon: CupertinoIcons.number,
+                  iconColor: const Color(0xFF64D2FF),
+                  title: 'Gist ID',
+                  subtitle: settings.syncGistId.isEmpty
+                      ? '首次备份后自动生成'
+                      : settings.syncGistId,
+                  onTap: () => _editTextSetting(
+                    context,
+                    title: '配置 Gist ID',
+                    hint: '留空则新建私有 Gist',
+                    initialValue: settings.syncGistId,
+                    onSave: (v) => ref
+                        .read(omniSettingsProvider.notifier)
+                        .update((s) => s.copyWith(syncGistId: v)),
+                  ),
+                ),
+                _GlassSettingRow(
+                  icon: CupertinoIcons.arrow_up_doc,
+                  iconColor: OmniTheme.accent,
+                  title: '立即备份到云端',
+                  subtitle: '作品、进度、源与偏好打包为安全载荷',
+                  onTap: () => _runCloudSync(context, ref, push: true),
+                ),
+                _GlassSettingRow(
+                  icon: CupertinoIcons.arrow_down_doc,
+                  iconColor: OmniTheme.success,
+                  title: '从云端恢复合并',
+                  subtitle: '按时间戳合并到本机，不覆盖较新的记录',
+                  onTap: () => _runCloudSync(context, ref, push: false),
+                ),
+                const _GlassSettingRow(
+                  icon: CupertinoIcons.shield_lefthalf_fill,
+                  iconColor: OmniTheme.textSecondary,
+                  title: '同步范围',
+                  subtitle: 'Token 仅存本机，同步内容自动排除所有 API 凭证与 Cookie',
+                ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            _GlassSettingsGroup(
               title: '隐私与安全',
               children: [
                 _GlassSettingRow(
                   icon: CupertinoIcons.lock_shield,
                   iconColor: OmniTheme.success,
                   title: '应用数字密码锁',
-                  subtitle: '切后台自动毛玻璃防窥遮罩',
+                  subtitle: '切后台自动启用隐私遮罩',
                   trailing: CupertinoSwitch(
                     value: settings.appLockEnabled,
                     activeTrackColor: OmniTheme.accent,

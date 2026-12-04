@@ -128,6 +128,38 @@ class DownloadRecord {
   double get progress =>
       totalUnits > 0 ? (completedUnits / totalUnits).clamp(0.0, 1.0) : 0.0;
 
+  bool get isFinished => status == 'completed';
+
+  bool get isActive =>
+      status == 'queued' || status == 'downloading' || status == 'paused';
+
+  bool get isFailed => status == 'failed' || status == 'cancelled';
+
+  DownloadRecord copyWith({
+    String? title,
+    String? episodeLabel,
+    String? status,
+    int? totalUnits,
+    int? completedUnits,
+    String? localPath,
+    String? errorMessage,
+    bool clearError = false,
+  }) {
+    return DownloadRecord(
+      id: id,
+      workId: workId,
+      channel: channel,
+      title: title ?? this.title,
+      episodeLabel: episodeLabel ?? this.episodeLabel,
+      status: status ?? this.status,
+      totalUnits: totalUnits ?? this.totalUnits,
+      completedUnits: completedUnits ?? this.completedUnits,
+      localPath: localPath ?? this.localPath,
+      errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+      createdAtMs: createdAtMs,
+    );
+  }
+
   Map<String, Object?> toDbMap() {
     return {
       'id': id,

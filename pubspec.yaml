@@ -1,7 +1,7 @@
 name: omniverse
 description: "OmniVerse（万象枢）— 跨平台影视、动漫、漫画、小说四合一泛娱乐中枢"
 publish_to: 'none'
-version: 0.2.0+2
+version: 0.3.0+3
 
 environment:
   sdk: '>=3.4.0 <4.0.0'
@@ -36,3 +36,5 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/shaders/anime4k/

@@ -15,10 +15,10 @@ class NavDestinationItem {
   });
 }
 
-/// 三断点 iOS 液态毛玻璃自适应容器：
-/// - `< 600dp`（手机）：悬浮式胶囊毛玻璃底栏（内容可在底栏下透过模糊光影）
-/// - `600..1199dp`（平板竖屏）：悬浮式紧凑毛玻璃侧栏
-/// - `>= 1200dp`（Windows / 平板横屏）：iPadOS/macOS 风格悬浮展开毛玻璃侧栏
+/// 三断点自适应容器：
+/// - `< 600dp`（手机）：悬浮式胶囊底栏（内容可在底栏下透过模糊光影）
+/// - `600..1199dp`（平板竖屏）：悬浮式紧凑侧栏
+/// - `>= 1200dp`（Windows / 平板横屏）：悬浮展开侧栏
 class AdaptiveScaffold extends StatelessWidget {
   final int selectedIndex;
   final ValueChanged<int> onDestinationSelected;
@@ -201,8 +201,15 @@ class _LiquidTabViewState extends State<_LiquidTabView>
   }
 }
 
-/// 手机端：iOS 26 风格悬浮胶囊毛玻璃底栏
-class _FloatingGlassBottomBar extends StatelessWidget {
+/// 手机端：悬浮胶囊底部导航栏
+///
+/// 交互模型：
+/// - 一颗独立的滑动高亮指示器（药丸）在 Stack 内水平移动，绝不使用 `Opacity`
+///   包裹含 `BackdropFilter` 的子树；
+/// - 点击：药丸以约 260ms 的缓动滑行到目标槽位；
+/// - 水平拖动：药丸实时跟手（轻度浮起放大、边界阻尼），跨入新槽位即时触感反馈
+///   并切换页面，松手后精准落位对齐。
+class _FloatingGlassBottomBar extends StatefulWidget {
   final int selectedIndex;
   final List<NavDestinationItem> destinations;
   final ValueChanged<int> onSelected;
@@ -214,6 +221,139 @@ class _FloatingGlassBottomBar extends StatelessWidget {
   });
 
   @override
+  State<_FloatingGlassBottomBar> createState() =>
+      _FloatingGlassBottomBarState();
+}
+
+class _FloatingGlassBottomBarState extends State<_FloatingGlassBottomBar>
+    with SingleTickerProviderStateMixin {
+  static const Duration _slideDuration = Duration(milliseconds: 260);
+  static const Duration _settleDuration = Duration(milliseconds: 200);
+
+  /// 药丸浮起放大量（拖拽时）
+  static const double _liftScale = 1.04;
+
+  /// 越界拖动的阻尼系数
+  static const double _edgeResistance = 0.30;
+
+  late final AnimationController _slide;
+
+  /// 动画起点 / 终点（单位：槽位索引，可为小数）
+  double _fromSlot = 0;
+  double _toSlot = 0;
+
+  /// 拖拽中的连续位置（null 表示未在拖拽）
+  double? _dragSlot;
+  bool _dragging = false;
+
+  /// 拖拽过程中最近一次已通知的槽位，避免重复触发
+  int _dragIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _fromSlot = widget.selectedIndex.toDouble();
+    _toSlot = _fromSlot;
+    _dragIndex = widget.selectedIndex;
+    _slide = AnimationController(
+      vsync: this,
+      duration: _slideDuration,
+      value: 1,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _FloatingGlassBottomBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_dragging) return;
+    if (widget.selectedIndex != oldWidget.selectedIndex) {
+      _animateToSlot(widget.selectedIndex.toDouble());
+    }
+  }
+
+  @override
+  void dispose() {
+    _slide.dispose();
+    super.dispose();
+  }
+
+  double get _maxSlot =>
+      widget.destinations.isEmpty ? 0 : widget.destinations.length - 1.0;
+
+  /// 当前药丸的视觉位置（槽位索引的连续值）
+  double get _visualSlot {
+    if (_dragging && _dragSlot != null) return _dragSlot!;
+    final t = Curves.easeOutCubic.transform(_slide.value);
+    return _fromSlot + (_toSlot - _fromSlot) * t;
+  }
+
+  void _animateToSlot(double target, {Duration? duration}) {
+    if ((_toSlot - target).abs() < 0.0001) return;
+    final current = _visualSlot;
+    setState(() {
+      _fromSlot = current;
+      _toSlot = target;
+    });
+    _slide.duration = duration ?? _slideDuration;
+    _slide.forward(from: 0);
+  }
+
+  int _slotIndexFor(double slot) {
+    if (widget.destinations.isEmpty) return 0;
+    final last = widget.destinations.length - 1;
+    final index = slot.round();
+    if (index < 0) return 0;
+    if (index > last) return last;
+    return index;
+  }
+
+  /// 拖动越界时的轻微阻尼：靠近两侧边缘后水平位移按比例衰减
+  double _resist(double slot, double delta) {
+    if (slot <= 0 && delta < 0) return delta * _edgeResistance;
+    if (slot >= _maxSlot && delta > 0) return delta * _edgeResistance;
+    return delta;
+  }
+
+  void _handleDragStart(DragStartDetails details) {
+    _slide.stop();
+    setState(() {
+      _dragging = true;
+      _dragSlot = _visualSlot.clamp(0.0, _maxSlot).toDouble();
+      _dragIndex = _slotIndexFor(_dragSlot!);
+      _fromSlot = _dragSlot!;
+      _toSlot = _dragSlot!;
+    });
+  }
+
+  void _handleDragUpdate(DragUpdateDetails details, double slotWidth) {
+    if (!_dragging || slotWidth <= 0) return;
+    final current = _dragSlot ?? _visualSlot;
+    final delta = _resist(current, details.delta.dx / slotWidth);
+    final next = (current + delta).clamp(0.0, _maxSlot).toDouble();
+    final hit = _slotIndexFor(next);
+    final shouldNotify = hit != _dragIndex;
+    if (shouldNotify) {
+      _dragIndex = hit;
+      HapticFeedback.selectionClick();
+      widget.onSelected(hit);
+    }
+    setState(() => _dragSlot = next);
+  }
+
+  void _handleDragEnd() {
+    if (!_dragging) return;
+    final settled = _dragSlot ?? _toSlot;
+    setState(() {
+      _dragging = false;
+      _dragSlot = null;
+      _fromSlot = settled;
+      _toSlot = _slotIndexFor(settled).toDouble();
+    });
+    _slide.duration = _settleDuration;
+    _slide.forward(from: 0);
+  }
+
+  @override
   Widget build(BuildContext context) {
     return GlassSurface(
       borderRadius: 32,
@@ -221,69 +361,122 @@ class _FloatingGlassBottomBar extends StatelessWidget {
       opacity: 0.075,
       borderOpacity: 0.24,
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
-        children: List.generate(destinations.length, (i) {
-          final item = destinations[i];
-          final active = i == selectedIndex;
-          return Expanded(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () {
-                if (!active) {
-                  HapticFeedback.selectionClick();
-                  onSelected(i);
-                }
-              },
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 240),
-                curve: Curves.easeOutCubic,
-                padding: const EdgeInsets.symmetric(vertical: 7),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(24),
-                  color: active
-                      ? Colors.white.withValues(alpha: 0.16)
-                      : Colors.transparent,
-                  border: active
-                      ? Border.all(
-                          color: Colors.white.withValues(alpha: 0.20),
-                          width: 0.7,
-                        )
-                      : null,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final slotWidth =
+              constraints.maxWidth / widget.destinations.length.clamp(1, 99);
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onHorizontalDragStart: _handleDragStart,
+            onHorizontalDragUpdate: (d) => _handleDragUpdate(d, slotWidth),
+            onHorizontalDragEnd: (_) => _handleDragEnd(),
+            onHorizontalDragCancel: _handleDragEnd,
+            child: AnimatedBuilder(
+              animation: _slide,
+              builder: (context, _) {
+                final slot = _visualSlot;
+                return Stack(
                   children: [
-                    AnimatedScale(
-                      scale: active ? 1.12 : 1.0,
-                      duration: const Duration(milliseconds: 220),
-                      curve: Curves.easeOutBack,
-                      child: Icon(
-                        active ? item.selectedIcon : item.icon,
-                        size: 21,
-                        color: active
-                            ? OmniTheme.accentCyan
-                            : OmniTheme.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      item.label,
-                      maxLines: 1,
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-                        color: active
-                            ? OmniTheme.textPrimary
-                            : OmniTheme.textSecondary,
-                      ),
+                    if (widget.destinations.isNotEmpty)
+                      _buildIndicator(slot, slotWidth),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      children: List.generate(widget.destinations.length, (i) {
+                        return Expanded(child: _buildDestination(i, slot));
+                      }),
                     ),
                   ],
+                );
+              },
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  /// 独立滑动高亮药丸：半透明填充 + 细腻亮边，拖拽时轻微浮起放大
+  Widget _buildIndicator(double slot, double slotWidth) {
+    final lifted = _dragging ? _liftScale : 1.0;
+    return Positioned(
+      left: slot * slotWidth,
+      top: 0,
+      bottom: 0,
+      width: slotWidth,
+      child: IgnorePointer(
+        child: Transform.scale(
+          scale: lifted,
+          child: Container(
+            margin: const EdgeInsets.symmetric(horizontal: 1.5, vertical: 1),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(24),
+              color: Colors.white.withValues(alpha: _dragging ? 0.19 : 0.16),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: _dragging ? 0.26 : 0.20),
+                width: 0.7,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: OmniTheme.accentCyan.withValues(
+                    alpha: _dragging ? 0.20 : 0.10,
+                  ),
+                  blurRadius: 16,
+                  spreadRadius: 0.4,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDestination(int index, double slot) {
+    final item = widget.destinations[index];
+    // 距离药丸越近，亮度与缩放越高，形成跟手柔和的过渡
+    final intensity = (1 - (slot - index).abs()).clamp(0.0, 1.0).toDouble();
+    final active = intensity > 0.5;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        if (index == widget.selectedIndex && _slide.value >= 1) return;
+        HapticFeedback.selectionClick();
+        _animateToSlot(index.toDouble());
+        widget.onSelected(index);
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Transform.scale(
+              scale: 1.0 + 0.12 * intensity,
+              child: Icon(
+                active ? item.selectedIcon : item.icon,
+                size: 21,
+                color: Color.lerp(
+                  OmniTheme.textSecondary,
+                  OmniTheme.accentCyan,
+                  intensity,
                 ),
               ),
             ),
-          );
-        }),
+            const SizedBox(height: 3),
+            Text(
+              item.label,
+              maxLines: 1,
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                color: Color.lerp(
+                  OmniTheme.textSecondary,
+                  OmniTheme.textPrimary,
+                  intensity,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

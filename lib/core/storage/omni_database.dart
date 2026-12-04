@@ -239,6 +239,12 @@ class OmniDatabase {
     return MediaProgress.fromDbMap(rows.first);
   }
 
+  Future<List<MediaProgress>> listProgress() async {
+    final db = await database;
+    final rows = await db.query('progress', orderBy: 'updatedAtMs DESC');
+    return rows.map(MediaProgress.fromDbMap).toList();
+  }
+
   // ---- CrossLink CRUD ----
 
   Future<void> upsertCrossLink(CrossLink link) async {
@@ -281,5 +287,39 @@ class OmniDatabase {
   Future<void> deleteSource(String id) async {
     final db = await database;
     await db.delete('sources', where: 'id = ?', whereArgs: [id]);
+  }
+
+  // ---- Downloads CRUD（M3U8 离线缓存任务）----
+
+  Future<void> upsertDownload(DownloadRecord record) async {
+    final db = await database;
+    await db.insert(
+      'downloads',
+      record.toDbMap(),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<List<DownloadRecord>> listDownloads() async {
+    final db = await database;
+    final rows = await db.query('downloads', orderBy: 'createdAtMs DESC');
+    return rows.map(DownloadRecord.fromDbMap).toList();
+  }
+
+  Future<DownloadRecord?> getDownload(String id) async {
+    final db = await database;
+    final rows = await db.query(
+      'downloads',
+      where: 'id = ?',
+      whereArgs: [id],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return DownloadRecord.fromDbMap(rows.first);
+  }
+
+  Future<void> deleteDownload(String id) async {
+    final db = await database;
+    await db.delete('downloads', where: 'id = ?', whereArgs: [id]);
   }
 }

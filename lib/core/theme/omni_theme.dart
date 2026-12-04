@@ -2,7 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import '../models/media_channel.dart';
 
-/// OmniVerse iOS 液态毛玻璃（纯黑 OLED 极简通透主题）
+/// OmniVerse 纯黑 OLED 极简通透主题
 class OmniTheme {
   /// OLED 纯黑底层画布：每个 Tab 页面都以此铺满自身，保证页面不透明、
   /// 不会因为背景透明而把下层页面的文字/卡片/海报透出来。

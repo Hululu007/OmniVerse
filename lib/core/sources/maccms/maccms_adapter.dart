@@ -3,7 +3,7 @@ import 'package:dio/dio.dart';
 import '../../models/media_channel.dart';
 import '../source_adapter.dart';
 
-/// 苹果 CMS (MacCMS v10) JSON 接口适配器
+/// MacCMS v10 JSON 接口适配器
 class MacCmsAdapter extends SourceAdapter {
   @override
   final String id;
