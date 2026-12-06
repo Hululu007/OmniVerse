@@ -11,16 +11,25 @@ class OmniTheme {
   static const Color surface = Color(0xFF0D0F14);
   static const Color surfaceElevated = Color(0xFF161922);
 
-  // iOS 风格高通透强调色
-  static const Color accent = Color(0xFF5E8BFF);
-  static const Color accentCyan = Color(0xFF5CE1E6);
+  static const String fontFamily = 'AnthropicSerif';
+  static const List<String> fontFallback = [
+    'PingFang SC',
+    'Hiragino Sans GB',
+    'Microsoft YaHei',
+    'sans-serif',
+  ];
+
+  // 克制单主强调色与中性文本层级（遵循 DESIGN.md）
+  static const Color accent = Color(0xFF5AC8FA);
+  static const Color accentCyan = Color(0xFF5AC8FA);
   static const Color accentPink = Color(0xFFFF6BA9);
-  static const Color textPrimary = Color(0xFFF8FAFC);
-  static const Color textSecondary = Color(0xFFA8B3C5);
-  static const Color textTertiary = Color(0xFF6B768A);
+  static const Color textPrimary = Color(0xFFF5F7FA);
+  static const Color textSecondary = Color(0xFF9CA3AF);
+  static const Color textTertiary = Color(0xFF6B7280);
+  static const Color borderSubtle = Color(0x14FFFFFF);
   static const Color success = Color(0xFF34D399);
   static const Color warning = Color(0xFFFBBF24);
-  static const Color danger = Color(0xFFFF5C72);
+  static const Color danger = Color(0xFFF87171);
 
   /// 四大频道专属标识色
   static Color channelColor(MediaChannel channel) {
@@ -41,9 +50,11 @@ class OmniTheme {
     return ThemeData(
       useMaterial3: true,
       brightness: Brightness.dark,
+      fontFamily: fontFamily,
+      fontFamilyFallback: fontFallback,
       scaffoldBackgroundColor: background,
       splashFactory: NoSplash.splashFactory,
-      highlightColor: Colors.white.withValues(alpha: 0.05),
+      highlightColor: Colors.white.withValues(alpha: 0.04),
       colorScheme: const ColorScheme.dark(
         primary: accent,
         secondary: accentCyan,
@@ -54,6 +65,13 @@ class OmniTheme {
         brightness: Brightness.dark,
         primaryColor: accent,
         barBackgroundColor: Color(0x66000000),
+        textTheme: CupertinoTextThemeData(
+          textStyle: TextStyle(
+            fontFamily: fontFamily,
+            fontFamilyFallback: fontFallback,
+            color: textPrimary,
+          ),
+        ),
       ),
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
@@ -70,43 +88,50 @@ class OmniTheme {
         elevation: 0,
         centerTitle: false,
         titleTextStyle: TextStyle(
+          fontFamily: fontFamily,
+          fontFamilyFallback: fontFallback,
           color: textPrimary,
-          fontSize: 28,
+          fontSize: 26,
           fontWeight: FontWeight.w700,
-          letterSpacing: -0.6,
+          letterSpacing: -0.5,
         ),
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: const Color(0xCC11131A),
+        backgroundColor: const Color(0xE810131A),
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(24),
-          side: BorderSide(color: Colors.white.withValues(alpha: 0.18)),
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(color: Colors.white.withValues(alpha: 0.09)),
         ),
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: const Color(0xCC141720),
-        contentTextStyle: const TextStyle(color: textPrimary, fontSize: 13),
+        backgroundColor: const Color(0xE8141822),
+        contentTextStyle: const TextStyle(
+          fontFamily: fontFamily,
+          fontFamilyFallback: fontFallback,
+          color: textPrimary,
+          fontSize: 13,
+        ),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: Colors.white.withValues(alpha: 0.16)),
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: Colors.white.withValues(alpha: 0.06),
+        fillColor: Colors.white.withValues(alpha: 0.05),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.09)),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.14)),
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.09)),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: const BorderSide(color: accentCyan, width: 1.4),
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: accent, width: 1.2),
         ),
       ),
     );

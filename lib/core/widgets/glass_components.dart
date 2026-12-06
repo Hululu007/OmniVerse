@@ -36,13 +36,13 @@ class GlassSurface extends StatelessWidget {
   const GlassSurface({
     super.key,
     required this.child,
-    this.borderRadius = 22,
-    this.blurSigma = 28,
+    this.borderRadius = 18,
+    this.blurSigma = 24,
     this.padding,
     this.margin,
     this.tintColor,
-    this.opacity = 0.055,
-    this.borderOpacity = 0.20,
+    this.opacity = 0.045,
+    this.borderOpacity = 0.08,
     this.shadows,
   });
 
@@ -76,14 +76,14 @@ class GlassSurface extends StatelessWidget {
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [
-                  tint.withValues(alpha: (opacity + 0.05).clamp(0.0, 0.30)),
-                  tint.withValues(alpha: opacity.clamp(0.0, 0.22)),
+                  tint.withValues(alpha: (opacity + 0.025).clamp(0.0, 0.22)),
+                  tint.withValues(alpha: opacity.clamp(0.0, 0.16)),
                   Colors.white
-                      .withValues(alpha: (opacity * 0.45).clamp(0.0, 0.12)),
+                      .withValues(alpha: (opacity * 0.35).clamp(0.0, 0.08)),
                 ],
               ),
               border: Border.all(
-                width: 0.85,
+                width: 0.75,
                 color: Colors.white.withValues(alpha: borderOpacity),
               ),
             ),

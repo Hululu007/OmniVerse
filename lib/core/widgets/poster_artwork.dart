@@ -1,6 +1,8 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
+import '../sources/source_headers.dart';
+
 /// 通用海报封面组件：
 /// - 真机联网时通过 CachedNetworkImage 加载真实官方海报（TMDB / Bangumi）
 /// - 离线或加载中时展示高颜值电影级艺术渐变封面占位（不与前景文字/角标重叠）
@@ -23,6 +25,29 @@ class PosterArtwork extends StatelessWidget {
     this.fit = BoxFit.cover,
   });
 
+  /// 归一化图片地址（纯函数，便于离线单测）：
+  /// - 去除首尾空白；
+  /// - `//img.example.com/a.jpg` → `https://img.example.com/a.jpg`；
+  /// - 非 http / https 或无法解析时返回空字符串。
+  static String normalizeImageUrl(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    final candidate = trimmed.startsWith('//') ? 'https:$trimmed' : trimmed;
+    final uri = Uri.tryParse(candidate);
+    if (uri == null || uri.host.isEmpty) return '';
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme != 'http' && scheme != 'https') return '';
+    return candidate;
+  }
+
+  /// 海报防盗链请求头：默认桌面浏览器 UA + 图片同源 Referer。
+  static Map<String, String> imageHeaders(String normalizedUrl) {
+    final headers = <String, String>{'User-Agent': kDefaultDesktopUserAgent};
+    final referer = originRefererOf(normalizedUrl);
+    if (referer != null) headers['Referer'] = referer;
+    return headers;
+  }
+
   @override
   Widget build(BuildContext context) {
     final fallback = _ArtisticPosterFallback(
@@ -30,11 +55,13 @@ class PosterArtwork extends StatelessWidget {
       colors: fallbackColors,
     );
 
-    if (disableNetworkImagesForTest || imageUrl.trim().isEmpty) return fallback;
+    final normalizedUrl = normalizeImageUrl(imageUrl);
+    if (disableNetworkImagesForTest || normalizedUrl.isEmpty) return fallback;
 
     return CachedNetworkImage(
-      imageUrl: imageUrl,
+      imageUrl: normalizedUrl,
       fit: fit,
+      httpHeaders: imageHeaders(normalizedUrl),
       fadeInDuration: const Duration(milliseconds: 260),
       placeholder: (_, __) => fallback,
       errorWidget: (_, __, ___) => fallback,

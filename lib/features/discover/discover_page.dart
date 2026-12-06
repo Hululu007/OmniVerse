@@ -7,6 +7,8 @@ import '../../core/metadata/tmdb_client.dart';
 import '../../core/models/media_channel.dart';
 import '../../core/models/work.dart';
 import '../../core/providers/app_providers.dart';
+import '../../core/sources/maccms/maccms_adapter.dart';
+import '../../core/sources/source_registry.dart';
 import '../../core/theme/omni_theme.dart';
 import '../../core/widgets/glass_components.dart';
 import '../../core/widgets/poster_artwork.dart';
@@ -43,10 +45,10 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
       PageController(viewportFraction: 0.92);
   int _bannerIndex = 0;
 
-  // 实时元数据状态（联网自动刷新，离线或测试环境无缝回退内置精选）
+  // 实时元数据状态（联网自动刷新最新热播，离线或测试环境无缝回退内置精选）
   List<BangumiCalendarDay> _calendarDays = const [];
   int _selectedWeekday = DateTime.now().weekday; // 1..7
-  List<_DiscoverItem> _liveTmdbItems = const [];
+  List<_DiscoverItem> _liveHotItems = const [];
 
   static final List<_DiscoverItem> _builtinCatalog = [
     _DiscoverItem(
@@ -241,38 +243,92 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
   }
 
   Future<void> _loadLiveMetadata() async {
-    try {
-      final days = await BangumiClient.fetchCalendar();
-      if (mounted && days.isNotEmpty) {
-        setState(() => _calendarDays = days);
-      }
-    } catch (_) {}
+    final collected = <_DiscoverItem>[];
+    final seenIds = <String>{};
 
-    try {
-      final token = ref.read(omniSettingsProvider).tmdbReadToken;
-      if (token.isNotEmpty) {
-        final trending = await TmdbClient.fetchTrending(readToken: token);
-        if (mounted && trending.isNotEmpty) {
-          setState(() {
-            _liveTmdbItems = trending
+    void appendWorks(List<Work> works, String badge, Color accent) {
+      for (final w in works) {
+        if (!seenIds.add(w.id)) continue;
+        collected.add(
+          _DiscoverItem(
+            work: w,
+            subtitle: w.tags.isNotEmpty
+                ? w.tags.take(3).join(' · ')
+                : (w.originalTitle ?? w.channel.label),
+            badge: badge,
+            episodeLabel: w.publicRating > 0
+                ? '★ ${w.publicRating.toStringAsFixed(1)}'
+                : (w.year != null ? '${w.year}' : '热播'),
+            palette: [accent, const Color(0xFF0A0D16), accent],
+          ),
+        );
+      }
+    }
+
+    // 1. 并发拉取 Bangumi 当季每日放送 + 近一年高热新番/新漫/轻小说 + TMDB 本周热播
+    final token = ref.read(omniSettingsProvider).tmdbReadToken;
+    final futures = await Future.wait<dynamic>([
+      BangumiClient.fetchCalendar().catchError((_) => const <BangumiCalendarDay>[]),
+      BangumiClient.fetchRecentHotWorks(channel: MediaChannel.anime, limit: 16)
+          .catchError((_) => const <Work>[]),
+      BangumiClient.fetchRecentHotWorks(channel: MediaChannel.comic, limit: 10)
+          .catchError((_) => const <Work>[]),
+      BangumiClient.fetchRecentHotWorks(channel: MediaChannel.novel, limit: 10)
+          .catchError((_) => const <Work>[]),
+      if (token.isNotEmpty)
+        TmdbClient.fetchHotWorks(readToken: token, limit: 18)
+            .catchError((_) => const <Work>[])
+      else
+        Future.value(const <Work>[]),
+    ]);
+
+    final days = futures[0] as List<BangumiCalendarDay>;
+    if (mounted && days.isNotEmpty) {
+      setState(() => _calendarDays = days);
+    }
+
+    appendWorks(futures[4] as List<Work>, '本周热播', const Color(0xFF5AC8FA));
+    appendWorks(futures[1] as List<Work>, '当季新番', const Color(0xFFFF6BA9));
+    appendWorks(futures[2] as List<Work>, '近期热漫', const Color(0xFFFFCC5C));
+    appendWorks(futures[3] as List<Work>, '近期轻小说', const Color(0xFF4ADE80));
+
+    // 2. 若未填 TMDB Token，则从已启用的视频接口源自动拉取最新更新热播剧补充影视区
+    if (token.isEmpty) {
+      try {
+        final configs = ref.read(sourcesProvider).valueOrNull ?? const [];
+        final vodConfig = configs
+            .where((c) => c.enabled && c.kind == SourceKind.maccms)
+            .firstOrNull;
+        if (vodConfig != null) {
+          final adapter = SourceRegistry.buildAdapter(vodConfig);
+          if (adapter is MacCmsAdapter) {
+            final latestHits = await adapter
+                .fetchLatest(page: 1)
+                .timeout(const Duration(seconds: 8));
+            final nowMs = DateTime.now().millisecondsSinceEpoch;
+            final latestWorks = latestHits
+                .take(14)
                 .map(
-                  (w) => _DiscoverItem(
-                    work: w,
-                    subtitle: w.tags.join(' · '),
-                    badge: 'TMDB 实时',
-                    episodeLabel: w.year != null ? '${w.year}' : '热门',
-                    palette: const [
-                      Color(0xFF1F3C66),
-                      Color(0xFF070C17),
-                      Color(0xFF5AC8FA),
-                    ],
+                  (h) => Work(
+                    id: 'src_${h.sourceId}_${h.remoteKey}',
+                    channel: h.channel,
+                    title: h.title,
+                    posterUrl: h.posterUrl,
+                    year: h.year,
+                    tags: h.tags,
+                    updatedAtMs: nowMs,
                   ),
                 )
                 .toList();
-          });
+            appendWorks(latestWorks, '最新热播', const Color(0xFF5AC8FA));
+          }
         }
-      }
-    } catch (_) {}
+      } catch (_) {}
+    }
+
+    if (mounted && collected.isNotEmpty) {
+      setState(() => _liveHotItems = collected);
+    }
   }
 
   @override
@@ -300,10 +356,9 @@ class _DiscoverPageState extends ConsumerState<DiscoverPage> {
     final isWide = width >= 600;
     final gridCols = width >= 1200 ? 6 : (width >= 700 ? 4 : 3);
 
-    final mergedCatalog = <_DiscoverItem>[
-      ..._liveTmdbItems,
-      ..._builtinCatalog,
-    ];
+    // 联网拉到实时热播数据时直接主推新片新番；仅离线/测试环境才回退静态样本
+    final mergedCatalog =
+        _liveHotItems.isNotEmpty ? _liveHotItems : _builtinCatalog;
     final filtered = selected == null
         ? mergedCatalog
         : mergedCatalog.where((e) => e.work.channel == selected).toList();

@@ -14,7 +14,18 @@ import '../../core/widgets/poster_artwork.dart';
 import '../comic/comic_reader_page.dart';
 import '../novel/novel_reader_page.dart';
 import '../player/native_player_page.dart';
+import '../search/search_page.dart';
 import '../theater/official_theater_page.dart';
+
+class _MatchedSourceOption {
+  final SourceAdapter adapter;
+  final Map<String, List<EpisodeRef>> roads;
+
+  const _MatchedSourceOption({
+    required this.adapter,
+    required this.roads,
+  });
+}
 
 /// 完整作品详情页：
 /// - 沉浸式大封面 + 追更状态持久化到 SQLite
@@ -43,13 +54,15 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
   List<BangumiRelation> _relations = const [];
   bool _loadingRelations = false;
 
-  // 源匹配线路与选集
+  // 源匹配线路与选集（支持并发多源聚合与自由切换）
   bool _searchingSources = false;
+  final List<_MatchedSourceOption> _matchedSources = [];
+  int _selectedSourceIdx = 0;
   SourceAdapter? _matchedAdapter;
   Map<String, List<EpisodeRef>> _roads = const {};
   String? _selectedRoad;
 
-  // 无头嗅探中的轻盈玻璃加载提示
+  // 无头嗅探中的轻盈加载提示
   bool _sniffing = false;
 
   @override
@@ -93,37 +106,227 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
     }
   }
 
+  void _selectMatchedSource(int index) {
+    if (index < 0 || index >= _matchedSources.length) return;
+    final opt = _matchedSources[index];
+    setState(() {
+      _selectedSourceIdx = index;
+      _matchedAdapter = opt.adapter;
+      _roads = opt.roads;
+      _selectedRoad = opt.roads.isNotEmpty ? opt.roads.keys.first : null;
+    });
+  }
+
   Future<void> _matchEnabledSources() async {
     final configs = ref.read(sourcesProvider).valueOrNull ?? const [];
     if (configs.isEmpty) return;
-    setState(() => _searchingSources = true);
+    setState(() {
+      _searchingSources = true;
+      _matchedSources.clear();
+      _selectedSourceIdx = 0;
+    });
     try {
-      final hits = await SourceRegistry.aggregateSearch(
-        configs: configs,
-        keyword: _work.title,
-        channel: _work.channel,
-      );
-      if (!mounted) return;
-      if (hits.isNotEmpty) {
-        final firstHit = hits.first;
-        final cfg = configs.firstWhere((c) => c.id == firstHit.sourceId);
-        final adapter = SourceRegistry.buildAdapter(cfg);
-        if (adapter != null) {
-          final detail = await adapter.detail(firstHit);
-          if (mounted) {
+      final enabled = configs
+          .where((c) => c.enabled && c.channels.contains(_work.channel))
+          .toList();
+      await Future.wait(
+        enabled.map((cfg) async {
+          final adapter = SourceRegistry.buildAdapter(cfg);
+          if (adapter == null) return;
+          try {
+            final hits = await adapter
+                .search(_work.title)
+                .timeout(const Duration(seconds: 8));
+            if (hits.isEmpty || !mounted) return;
+            final detail = await adapter
+                .detail(hits.first)
+                .timeout(const Duration(seconds: 8));
+            if (detail.roads.isEmpty || !mounted) return;
             setState(() {
-              _matchedAdapter = adapter;
-              _roads = detail.roads;
-              _selectedRoad =
-                  detail.roads.isNotEmpty ? detail.roads.keys.first : null;
+              _matchedSources.add(
+                _MatchedSourceOption(adapter: adapter, roads: detail.roads),
+              );
+              if (_matchedSources.length == 1) {
+                _selectedSourceIdx = 0;
+                _matchedAdapter = adapter;
+                _roads = detail.roads;
+                _selectedRoad = detail.roads.keys.first;
+              }
             });
-          }
-        }
-      }
+          } catch (_) {}
+        }),
+      );
     } catch (_) {
     } finally {
       if (mounted) setState(() => _searchingSources = false);
     }
+  }
+
+  Future<void> _openStartWatchSheet() async {
+    if (_matchedSources.isEmpty && !_searchingSources) {
+      await _matchEnabledSources();
+    }
+    if (!mounted) return;
+    var sheetSourceIdx = _selectedSourceIdx.clamp(
+      0,
+      _matchedSources.isEmpty ? 0 : _matchedSources.length - 1,
+    );
+    var sheetRoad = _selectedRoad;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final hasSources = _matchedSources.isNotEmpty;
+          if (hasSources && sheetSourceIdx >= _matchedSources.length) {
+            sheetSourceIdx = 0;
+          }
+          final activeOption =
+              hasSources ? _matchedSources[sheetSourceIdx] : null;
+          final roads = activeOption?.roads ?? const <String, List<EpisodeRef>>{};
+          if (roads.isNotEmpty &&
+              (sheetRoad == null || !roads.containsKey(sheetRoad))) {
+            sheetRoad = roads.keys.first;
+          }
+          final episodes =
+              sheetRoad != null ? (roads[sheetRoad] ?? const <EpisodeRef>[]) : const <EpisodeRef>[];
+
+          return SafeArea(
+            child: Container(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(ctx).height * 0.72,
+              ),
+              margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: const Color(0xF20D1016),
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.09),
+                ),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Text(
+                        '选择源与线路',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      if (_searchingSources)
+                        const CupertinoActivityIndicator(radius: 8),
+                      const Spacer(),
+                      TextButton(
+                        onPressed: _searchingSources
+                            ? null
+                            : () async {
+                                await _matchEnabledSources();
+                                if (ctx.mounted) setSheetState(() {});
+                              },
+                        child: const Text('重新搜索'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  if (!hasSources)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 20),
+                      child: Text(
+                        _searchingSources
+                            ? '正在并发搜索全部已启用源…'
+                            : '暂未匹配到可用在线源，请先在「源中心」导入或启用规则源。',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: OmniTheme.textSecondary,
+                        ),
+                      ),
+                    )
+                  else ...[
+                    // 多源切换条
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: List.generate(_matchedSources.length, (i) {
+                          final opt = _matchedSources[i];
+                          final active = i == sheetSourceIdx;
+                          return Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ChoiceChip(
+                              label: Text(
+                                '${opt.adapter.name} (${opt.roads.length})',
+                              ),
+                              selected: active,
+                              onSelected: (_) {
+                                setSheetState(() {
+                                  sheetSourceIdx = i;
+                                  sheetRoad = opt.roads.isNotEmpty
+                                      ? opt.roads.keys.first
+                                      : null;
+                                });
+                                _selectMatchedSource(i);
+                              },
+                            ),
+                          );
+                        }),
+                      ),
+                    ),
+                    if (roads.length > 1) ...[
+                      const SizedBox(height: 10),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: roads.keys.map((r) {
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: ChoiceChip(
+                                label: Text(r),
+                                selected: r == sheetRoad,
+                                onSelected: (_) {
+                                  setSheetState(() => sheetRoad = r);
+                                  setState(() => _selectedRoad = r);
+                                },
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    Flexible(
+                      child: SingleChildScrollView(
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: List.generate(episodes.length, (idx) {
+                            return ActionChip(
+                              label: Text(episodes[idx].title),
+                              onPressed: () {
+                                _selectMatchedSource(sheetSourceIdx);
+                                setState(() => _selectedRoad = sheetRoad);
+                                Navigator.pop(ctx);
+                                _playEpisode(episodes, idx);
+                              },
+                            );
+                          }),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
   }
 
   Future<void> _playEpisode(List<EpisodeRef> list, int index) async {
@@ -214,6 +417,11 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
     int index,
   ) async {
     final adapter = _matchedAdapter;
+    final srcLabel = adapter == null
+        ? null
+        : (_selectedRoad == null
+            ? adapter.name
+            : '${adapter.name} · $_selectedRoad');
     await Navigator.push(
       context,
       CupertinoPageRoute<void>(
@@ -226,6 +434,8 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
           episodes: list,
           initialEpisodeIndex: index,
           onResolveEpisode: adapter?.resolve,
+          sourceName: srcLabel,
+          channel: _work.channel,
         ),
       ),
     );
@@ -369,6 +579,29 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
         children: [
           Scaffold(
             backgroundColor: Colors.transparent,
+            floatingActionButton: FloatingActionButton.extended(
+              onPressed: _openStartWatchSheet,
+              backgroundColor: OmniTheme.accent,
+              foregroundColor: Colors.black,
+              elevation: 4,
+              icon: Icon(
+                _work.channel == MediaChannel.comic ||
+                        _work.channel == MediaChannel.novel
+                    ? CupertinoIcons.book_fill
+                    : CupertinoIcons.play_fill,
+                size: 18,
+              ),
+              label: Text(
+                _work.channel == MediaChannel.comic ||
+                        _work.channel == MediaChannel.novel
+                    ? '开始阅读'
+                    : '开始观看',
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
             body: CustomScrollView(
           physics: OmniTheme.iosScrollPhysics,
           slivers: [
@@ -579,21 +812,71 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
                     // 简介
                     if ((_work.summary ?? '').isNotEmpty) ...[
                       const SizedBox(height: 18),
-                      GlassSurface(
-                        borderRadius: 20,
-                        padding: const EdgeInsets.all(15),
-                        child: Text(
-                          _work.summary!,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            height: 1.55,
-                            color: OmniTheme.textSecondary,
-                          ),
+                      const Text(
+                        '简介',
+                        style: TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        _work.summary!,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          height: 1.65,
+                          color: OmniTheme.textSecondary,
                         ),
                       ),
                     ],
 
-                    // 已启用源匹配选集
+                    // 可点击题材标签流（点击直达标签搜索）
+                    if (_work.tags
+                        .where((t) =>
+                            t.trim().isNotEmpty &&
+                            t != '自定义源' &&
+                            t != _work.channel.label)
+                        .isNotEmpty) ...[
+                      const SizedBox(height: 18),
+                      const Text(
+                        '标签',
+                        style: TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: _work.tags
+                            .where((t) =>
+                                t.trim().isNotEmpty &&
+                                t != '自定义源' &&
+                                t != _work.channel.label)
+                            .take(12)
+                            .map(
+                              (tag) => ActionChip(
+                                label: Text(
+                                  tag,
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                                onPressed: () => Navigator.push(
+                                  context,
+                                  CupertinoPageRoute<void>(
+                                    builder: (_) => SearchPage(
+                                      initialTag: tag,
+                                      initialChannel: _work.channel,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    ],
+
+                    // 已启用源匹配选集（支持多源切换）
                     const SizedBox(height: 22),
                     Row(
                       children: [
@@ -601,14 +884,42 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage> {
                           '在线播放源 / 选集',
                           style: TextStyle(
                             fontSize: 16,
-                            fontWeight: FontWeight.w800,
+                            fontWeight: FontWeight.w700,
                           ),
                         ),
                         const SizedBox(width: 8),
                         if (_searchingSources)
                           const CupertinoActivityIndicator(radius: 8),
+                        const Spacer(),
+                        if (_matchedSources.isNotEmpty)
+                          Text(
+                            '已匹配 ${_matchedSources.length} 个源',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: OmniTheme.textSecondary,
+                            ),
+                          ),
                       ],
                     ),
+                    if (_matchedSources.length > 1) ...[
+                      const SizedBox(height: 10),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: List.generate(_matchedSources.length, (i) {
+                            final opt = _matchedSources[i];
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: ChoiceChip(
+                                label: Text(opt.adapter.name),
+                                selected: i == _selectedSourceIdx,
+                                onSelected: (_) => _selectMatchedSource(i),
+                              ),
+                            );
+                          }),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 10),
                     if (_roads.isEmpty)
                       GlassSurface(

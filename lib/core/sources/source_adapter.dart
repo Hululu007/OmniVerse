@@ -10,6 +10,9 @@ class SearchHit {
   final String? latestLabel;
   final int? year;
 
+  /// 源侧题材标签（如 MacCMS 的 `type_name` / `vod_class`）
+  final List<String> tags;
+
   const SearchHit({
     required this.sourceId,
     required this.channel,
@@ -18,6 +21,7 @@ class SearchHit {
     this.posterUrl,
     this.latestLabel,
     this.year,
+    this.tags = const [],
   });
 }
 

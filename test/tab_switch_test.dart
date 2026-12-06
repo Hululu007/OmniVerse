@@ -140,8 +140,8 @@ void main() {
     await tester.pumpAndSettle();
 
     // 快捷入口使用中性文案
-    expect(find.text('+ 视频接口源'), findsOneWidget);
-    expect(find.text('+ 网页解析规则'), findsOneWidget);
+    expect(find.text('视频接口源'), findsOneWidget);
+    expect(find.text('网页解析规则'), findsOneWidget);
 
     final renderedTexts = tester
         .widgetList<Text>(find.byType(Text))
@@ -244,10 +244,10 @@ void main() {
     await tester.tap(find.byIcon(CupertinoIcons.cube_box));
     await tester.pumpAndSettle();
 
-    expect(find.text('+ Emby / Jellyfin'), findsOneWidget);
-    expect(find.text('+ WebDAV / Alist'), findsOneWidget);
+    expect(find.text('Emby / Jellyfin'), findsOneWidget);
+    expect(find.text('WebDAV / Alist'), findsOneWidget);
 
-    await tester.tap(find.text('+ Emby / Jellyfin'));
+    await tester.tap(find.text('Emby / Jellyfin'));
     await tester.pumpAndSettle();
     expect(find.text('添加 Emby / Jellyfin'), findsOneWidget);
     expect(find.text('API Key / AccessToken'), findsOneWidget);
@@ -261,7 +261,7 @@ void main() {
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('+ WebDAV / Alist'));
+    await tester.tap(find.text('WebDAV / Alist'));
     await tester.pumpAndSettle();
     expect(find.text('添加 WebDAV / Alist'), findsOneWidget);
     expect(find.text('根目录（默认 /）'), findsOneWidget);

@@ -823,31 +823,31 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
                 onTap: _openRuleStore,
                 pressedScale: 0.985,
                 child: GlassSurface(
-                  borderRadius: 22,
-                  blurSigma: 26,
-                  opacity: 0.10,
-                  borderOpacity: 0.22,
+                  borderRadius: 18,
+                  blurSigma: 24,
+                  opacity: 0.06,
+                  borderOpacity: 0.10,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 16,
-                    vertical: 15,
+                    vertical: 14,
                   ),
                   child: Row(
                     children: [
                       Container(
-                        width: 42,
-                        height: 42,
+                        width: 40,
+                        height: 40,
                         decoration: BoxDecoration(
-                          gradient: const LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [OmniTheme.accent, OmniTheme.accentCyan],
+                          color: OmniTheme.accent.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: OmniTheme.accent.withValues(alpha: 0.28),
+                            width: 0.8,
                           ),
-                          borderRadius: BorderRadius.circular(13),
                         ),
                         child: const Icon(
                           CupertinoIcons.square_stack_3d_up_fill,
-                          size: 21,
-                          color: Colors.white,
+                          size: 20,
+                          color: OmniTheme.accent,
                         ),
                       ),
                       const SizedBox(width: 13),
@@ -859,7 +859,7 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
                               '规则仓库',
                               style: TextStyle(
                                 fontSize: 15.5,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w700,
                               ),
                             ),
                             const SizedBox(height: 3),
@@ -886,65 +886,65 @@ class _SourcesPageState extends ConsumerState<SourcesPage> {
               ),
             ),
 
-            // 快捷操作玻璃按钮组
+            // 快捷操作按钮组（遵循 DESIGN.md：收敛彩虹色，统一克制单主色）
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
               child: Wrap(
-                spacing: 10,
-                runSpacing: 10,
+                spacing: 8,
+                runSpacing: 8,
                 children: [
                   _QuickActionGlass(
                     icon: CupertinoIcons.film,
-                    label: '+ 视频接口源',
-                    color: const Color(0xFF5AC8FA),
+                    label: '视频接口源',
+                    color: OmniTheme.accent,
                     onTap: _addInterfaceSourceDialog,
                   ),
                   _QuickActionGlass(
                     icon: CupertinoIcons.tv,
-                    label: '+ 网页解析规则',
-                    color: const Color(0xFFFF6BA9),
+                    label: '网页解析规则',
+                    color: OmniTheme.accent,
                     onTap: _importRulesDialog,
                   ),
                   _QuickActionGlass(
                     icon: CupertinoIcons.doc_text,
-                    label: '+ 书漫解析规则',
-                    color: const Color(0xFF5CE1E6),
+                    label: '书漫解析规则',
+                    color: OmniTheme.accent,
                     onTap: _importBookRulesDialog,
                   ),
                   _QuickActionGlass(
                     icon: CupertinoIcons.folder_badge_plus,
                     label: '导入本地规则 (.json)',
-                    color: const Color(0xFFA78BFA),
+                    color: OmniTheme.accent,
                     onTap: _importLocalRuleFile,
                   ),
                   _QuickActionGlass(
                     icon: CupertinoIcons.play_rectangle,
-                    label: '+ Emby / Jellyfin',
-                    color: const Color(0xFF8B5CF6),
+                    label: 'Emby / Jellyfin',
+                    color: OmniTheme.textPrimary,
                     onTap: _addEmbySourceDialog,
                   ),
                   _QuickActionGlass(
                     icon: CupertinoIcons.cloud,
-                    label: '+ WebDAV / Alist',
-                    color: const Color(0xFF38BDF8),
+                    label: 'WebDAV / Alist',
+                    color: OmniTheme.textPrimary,
                     onTap: _addWebDavSourceDialog,
                   ),
                   _QuickActionGlass(
                     icon: CupertinoIcons.collections,
                     label: '读本地漫画 (.cbz)',
-                    color: const Color(0xFFFFCC5C),
+                    color: OmniTheme.textSecondary,
                     onTap: _openLocalComic,
                   ),
                   _QuickActionGlass(
                     icon: CupertinoIcons.book,
                     label: '读本地小说 (.txt/.epub)',
-                    color: const Color(0xFF4ADE80),
+                    color: OmniTheme.textSecondary,
                     onTap: _openLocalNovel,
                   ),
                   _QuickActionGlass(
                     icon: CupertinoIcons.play_circle,
                     label: '播本地视频',
-                    color: const Color(0xFFF472B6),
+                    color: OmniTheme.accent,
                     onTap: _openLocalVideo,
                   ),
                 ],

@@ -72,9 +72,39 @@ class MacCmsAdapter extends SourceAdapter {
     return parseSearchPayload(
       resp.data.toString(),
       sourceId: id,
-      defaultChannel:
-          channels.contains(MediaChannel.video) ? MediaChannel.video : channels.first,
+      defaultChannel: _preferredChannel,
     );
+  }
+
+  /// 拉取最新更新的热播剧集（`ac=detail&pg=N`，不携带 `wd`）。
+  ///
+  /// 用于未配置 TMDB Token 时首页「最新热播」推荐兜底。
+  Future<List<SearchHit>> fetchLatest({int page = 1}) async {
+    if (apiUrl.isEmpty) return const [];
+    final baseUri = Uri.parse(apiUrl);
+    final uri = baseUri.replace(
+      queryParameters: {
+        ...baseUri.queryParameters,
+        'ac': 'detail',
+        'pg': '${page <= 0 ? 1 : page}',
+      },
+    );
+    final resp = await _dio.getUri<dynamic>(
+      uri,
+      options: Options(responseType: ResponseType.plain),
+    );
+    return parseSearchPayload(
+      resp.data.toString(),
+      sourceId: id,
+      defaultChannel: _preferredChannel,
+    );
+  }
+
+  MediaChannel get _preferredChannel {
+    if (channels.isEmpty) return MediaChannel.video;
+    return channels.contains(MediaChannel.video)
+        ? MediaChannel.video
+        : channels.first;
   }
 
   @override
@@ -144,10 +174,32 @@ class MacCmsAdapter extends SourceAdapter {
           posterUrl: (item['vod_pic'] ?? '').toString().trim(),
           latestLabel: (item['vod_remarks'] ?? '').toString().trim(),
           year: year,
+          tags: parseClassTags(typeName, item['vod_class']),
         ),
       );
     }
     return hits;
+  }
+
+  /// 从 `type_name` / `vod_class` 解析题材标签（逗号 / 斜杠 / 顿号分隔，去重）。
+  static List<String> parseClassTags(String typeName, Object? vodClass) {
+    final tags = <String>[];
+    final seen = <String>{};
+
+    void add(dynamic raw) {
+      final text = (raw ?? '').toString();
+      if (text.trim().isEmpty) return;
+      for (final part in text.split(RegExp(r'[,，/、|]'))) {
+        final tag = part.trim();
+        if (tag.isEmpty) continue;
+        if (!seen.add(tag.toLowerCase())) continue;
+        tags.add(tag);
+      }
+    }
+
+    add(typeName);
+    add(vodClass);
+    return tags;
   }
 
   /// 解析标准视频接口详情与多线路剧集（纯函数）
@@ -157,7 +209,9 @@ class MacCmsAdapter extends SourceAdapter {
     required String sourceId,
   }) {
     final decoded = jsonDecode(rawJson);
-    if (decoded is! Map || decoded['list'] is! List || (decoded['list'] as List).isEmpty) {
+    if (decoded is! Map ||
+        decoded['list'] is! List ||
+        (decoded['list'] as List).isEmpty) {
       return SourceWorkDetail(hit: hit);
     }
     final item = (decoded['list'] as List).first as Map;
@@ -168,7 +222,8 @@ class MacCmsAdapter extends SourceAdapter {
       vodPlayUrl: playUrl,
       sourceId: sourceId,
     );
-    final rawContent = (item['vod_content'] ?? item['vod_blurb'] ?? '').toString();
+    final rawContent =
+        (item['vod_content'] ?? item['vod_blurb'] ?? '').toString();
     final cleanSummary = rawContent.replaceAll(RegExp(r'<[^>]*>'), '').trim();
     final rawTags = (item['vod_tag'] ?? item['vod_class'] ?? '').toString();
     final tags = rawTags
@@ -198,10 +253,9 @@ class MacCmsAdapter extends SourceAdapter {
     final otherRoads = <String, List<EpisodeRef>>{};
 
     for (var r = 0; r < roadBodies.length; r++) {
-      final rawName =
-          r < roadNames.length && roadNames[r].trim().isNotEmpty
-              ? roadNames[r].trim()
-              : '线路 ${r + 1}';
+      final rawName = r < roadNames.length && roadNames[r].trim().isNotEmpty
+          ? roadNames[r].trim()
+          : '线路 ${r + 1}';
       final entries = roadBodies[r].split('#');
       final episodes = <EpisodeRef>[];
       var hasM3u8 = false;
@@ -213,8 +267,9 @@ class MacCmsAdapter extends SourceAdapter {
         final epTitle = parts.length >= 2 && parts[0].trim().isNotEmpty
             ? parts[0].trim()
             : '第 ${i + 1} 集';
-        final epUrl =
-            parts.length >= 2 ? parts.sublist(1).join(r'$').trim() : parts[0].trim();
+        final epUrl = parts.length >= 2
+            ? parts.sublist(1).join(r'$').trim()
+            : parts[0].trim();
         if (epUrl.isEmpty) continue;
         if (epUrl.toLowerCase().contains('.m3u8')) hasM3u8 = true;
         episodes.add(

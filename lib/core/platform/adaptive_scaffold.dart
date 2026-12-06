@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../theme/omni_theme.dart';
@@ -226,17 +227,16 @@ class _FloatingGlassBottomBar extends StatefulWidget {
 }
 
 class _FloatingGlassBottomBarState extends State<_FloatingGlassBottomBar>
-    with SingleTickerProviderStateMixin {
-  static const Duration _slideDuration = Duration(milliseconds: 260);
-  static const Duration _settleDuration = Duration(milliseconds: 200);
-
-  /// 药丸浮起放大量（拖拽时）
-  static const double _liftScale = 1.04;
+    with TickerProviderStateMixin {
+  static const Duration _slideDuration = Duration(milliseconds: 280);
+  static const Duration _settleDuration = Duration(milliseconds: 260);
+  static const Duration _morphResetDuration = Duration(milliseconds: 280);
 
   /// 越界拖动的阻尼系数
-  static const double _edgeResistance = 0.30;
+  static const double _edgeResistance = 0.28;
 
   late final AnimationController _slide;
+  late final AnimationController _morphReset;
 
   /// 动画起点 / 终点（单位：槽位索引，可为小数）
   double _fromSlot = 0;
@@ -249,6 +249,13 @@ class _FloatingGlassBottomBarState extends State<_FloatingGlassBottomBar>
   /// 拖拽过程中最近一次已通知的槽位，避免重复触发
   int _dragIndex = 0;
 
+  /// 速度驱动的弹性拉伸强度（0.0 ~ 1.0），用于产生横向拉长、纵向微压扁的果冻形变
+  double _dragStretch = 0.0;
+  double _stretchStart = 0.0;
+
+  /// 拖拽方向（-1 左 / 0 静止 / 1 右），用于微调形变重心
+  double _dragDirection = 0.0;
+
   @override
   void initState() {
     super.initState();
@@ -258,6 +265,11 @@ class _FloatingGlassBottomBarState extends State<_FloatingGlassBottomBar>
     _slide = AnimationController(
       vsync: this,
       duration: _slideDuration,
+      value: 1,
+    );
+    _morphReset = AnimationController(
+      vsync: this,
+      duration: _morphResetDuration,
       value: 1,
     );
   }
@@ -274,6 +286,7 @@ class _FloatingGlassBottomBarState extends State<_FloatingGlassBottomBar>
   @override
   void dispose() {
     _slide.dispose();
+    _morphReset.dispose();
     super.dispose();
   }
 
@@ -283,8 +296,21 @@ class _FloatingGlassBottomBarState extends State<_FloatingGlassBottomBar>
   /// 当前药丸的视觉位置（槽位索引的连续值）
   double get _visualSlot {
     if (_dragging && _dragSlot != null) return _dragSlot!;
-    final t = Curves.easeOutCubic.transform(_slide.value);
+    final t = Curves.easeOutBack.transform(_slide.value);
     return _fromSlot + (_toSlot - _fromSlot) * t;
+  }
+
+  /// 当前弹性形变强度（拖拽中跟随速度，松手后弹簧回弹，点击滑行时中段自然伸展）
+  double get _effectiveStretch {
+    if (_dragging) return _dragStretch;
+    final decay = 1.0 - Curves.elasticOut.transform(_morphReset.value);
+    final releaseStretch = (_stretchStart * decay).clamp(-0.25, 1.0);
+    final slideDistance = (_toSlot - _fromSlot).abs();
+    final slideStretch = _slide.isAnimating && slideDistance > 0.05
+        ? math.sin(_slide.value * math.pi) *
+            (0.28 * slideDistance.clamp(0.5, 2.0))
+        : 0.0;
+    return (releaseStretch + slideStretch).clamp(-0.22, 1.0).toDouble();
   }
 
   void _animateToSlot(double target, {Duration? duration}) {
@@ -293,6 +319,7 @@ class _FloatingGlassBottomBarState extends State<_FloatingGlassBottomBar>
     setState(() {
       _fromSlot = current;
       _toSlot = target;
+      _dragDirection = target >= current ? 1.0 : -1.0;
     });
     _slide.duration = duration ?? _slideDuration;
     _slide.forward(from: 0);
@@ -316,19 +343,24 @@ class _FloatingGlassBottomBarState extends State<_FloatingGlassBottomBar>
 
   void _handleDragStart(DragStartDetails details) {
     _slide.stop();
+    _morphReset.stop();
     setState(() {
       _dragging = true;
       _dragSlot = _visualSlot.clamp(0.0, _maxSlot).toDouble();
       _dragIndex = _slotIndexFor(_dragSlot!);
       _fromSlot = _dragSlot!;
       _toSlot = _dragSlot!;
+      _dragStretch = 0.22;
+      _stretchStart = 0.22;
+      _dragDirection = 0.0;
     });
   }
 
   void _handleDragUpdate(DragUpdateDetails details, double slotWidth) {
     if (!_dragging || slotWidth <= 0) return;
     final current = _dragSlot ?? _visualSlot;
-    final delta = _resist(current, details.delta.dx / slotWidth);
+    final rawDelta = details.delta.dx;
+    final delta = _resist(current, rawDelta / slotWidth);
     final next = (current + delta).clamp(0.0, _maxSlot).toDouble();
     final hit = _slotIndexFor(next);
     final shouldNotify = hit != _dragIndex;
@@ -337,7 +369,17 @@ class _FloatingGlassBottomBarState extends State<_FloatingGlassBottomBar>
       HapticFeedback.selectionClick();
       widget.onSelected(hit);
     }
-    setState(() => _dragSlot = next);
+    // 根据单帧水平位移速度平滑计算弹性拉伸量（快拖拉得更长，慢停自动回缩）
+    final speedNorm = (rawDelta.abs() / 16.0).clamp(0.0, 1.0);
+    final targetStretch = (0.18 + speedNorm * 0.82).clamp(0.18, 1.0);
+    final smoothedStretch = _dragStretch * 0.55 + targetStretch * 0.45;
+    setState(() {
+      _dragSlot = next;
+      _dragStretch = smoothedStretch;
+      if (rawDelta.abs() > 0.3) {
+        _dragDirection = rawDelta > 0 ? 1.0 : -1.0;
+      }
+    });
   }
 
   void _handleDragEnd() {
@@ -348,18 +390,21 @@ class _FloatingGlassBottomBarState extends State<_FloatingGlassBottomBar>
       _dragSlot = null;
       _fromSlot = settled;
       _toSlot = _slotIndexFor(settled).toDouble();
+      _stretchStart = _dragStretch;
+      _dragStretch = 0.0;
     });
     _slide.duration = _settleDuration;
     _slide.forward(from: 0);
+    _morphReset.forward(from: 0);
   }
 
   @override
   Widget build(BuildContext context) {
     return GlassSurface(
-      borderRadius: 32,
-      blurSigma: 32,
+      borderRadius: 30,
+      blurSigma: 28,
       opacity: 0.075,
-      borderOpacity: 0.24,
+      borderOpacity: 0.12,
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -372,10 +417,11 @@ class _FloatingGlassBottomBarState extends State<_FloatingGlassBottomBar>
             onHorizontalDragEnd: (_) => _handleDragEnd(),
             onHorizontalDragCancel: _handleDragEnd,
             child: AnimatedBuilder(
-              animation: _slide,
+              animation: Listenable.merge([_slide, _morphReset]),
               builder: (context, _) {
                 final slot = _visualSlot;
                 return Stack(
+                  clipBehavior: Clip.none,
                   children: [
                     if (widget.destinations.isNotEmpty)
                       _buildIndicator(slot, slotWidth),
@@ -395,33 +441,38 @@ class _FloatingGlassBottomBarState extends State<_FloatingGlassBottomBar>
     );
   }
 
-  /// 独立滑动高亮药丸：半透明填充 + 细腻亮边，拖拽时轻微浮起放大
+  /// 独立滑动高亮药丸：拖拽与切换时具备横向拉伸 + 纵向微压扁的弹性形变
   Widget _buildIndicator(double slot, double slotWidth) {
-    final lifted = _dragging ? _liftScale : 1.0;
+    final stretch = _effectiveStretch;
+    // 水平拉长、垂直微压扁，模拟液态果冻体积守恒形变
+    final scaleX = 1.0 + 0.24 * stretch;
+    final scaleY = 1.0 - 0.11 * stretch;
+    final tiltAlignment = Alignment(-0.22 * _dragDirection * stretch.abs(), 0);
     return Positioned(
       left: slot * slotWidth,
       top: 0,
       bottom: 0,
       width: slotWidth,
       child: IgnorePointer(
-        child: Transform.scale(
-          scale: lifted,
+        child: Transform(
+          alignment: tiltAlignment,
+          transform: Matrix4.diagonal3Values(scaleX, scaleY, 1.0),
           child: Container(
             margin: const EdgeInsets.symmetric(horizontal: 1.5, vertical: 1),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(24),
-              color: Colors.white.withValues(alpha: _dragging ? 0.19 : 0.16),
+              color: Colors.white.withValues(alpha: _dragging ? 0.18 : 0.13),
               border: Border.all(
-                color: Colors.white.withValues(alpha: _dragging ? 0.26 : 0.20),
+                color: Colors.white.withValues(alpha: _dragging ? 0.22 : 0.12),
                 width: 0.7,
               ),
               boxShadow: [
                 BoxShadow(
-                  color: OmniTheme.accentCyan.withValues(
-                    alpha: _dragging ? 0.20 : 0.10,
+                  color: OmniTheme.accent.withValues(
+                    alpha: _dragging ? 0.18 : 0.08,
                   ),
-                  blurRadius: 16,
-                  spreadRadius: 0.4,
+                  blurRadius: 14,
+                  spreadRadius: 0.2,
                 ),
               ],
             ),

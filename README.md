@@ -6,7 +6,7 @@
 
 **跨平台影视 · 动漫 · 漫画 · 小说四合一泛娱乐中枢**
 
-[![Version](https://img.shields.io/badge/Version-v1.0.01-5AC8FA?style=flat-square)](https://github.com/tao1801050815-debug/OmniVerse/releases/tag/latest)
+[![Version](https://img.shields.io/badge/Version-v1.1.00-5AC8FA?style=flat-square)](https://github.com/tao1801050815-debug/OmniVerse/releases/tag/latest)
 [![Build](https://img.shields.io/github/actions/workflow/status/tao1801050815-debug/OmniVerse/build.yml?style=flat-square&label=CI%20Build)](https://github.com/tao1801050815-debug/OmniVerse/actions)
 [![Platforms](https://img.shields.io/badge/Platforms-iOS%20%7C%20iPadOS%20%7C%20Android%20%7C%20Windows-8B5CF6?style=flat-square)](#-下载与安装)
 [![Flutter](https://img.shields.io/badge/Flutter-Stable-02569B?style=flat-square&logo=flutter&logoColor=white)](https://flutter.dev)
@@ -26,7 +26,7 @@
 **OmniVerse（万象枢）** 是一款统一管理**影视、动漫、漫画、小说**四大内容形态的跨平台客户端。它将 **Bangumi / TMDB 元数据中枢**、**可扩展多协议内容源与规则仓库**、**私有媒体库（Emby / Jellyfin / WebDAV / Alist）**、**原生增强播放器**以及**全功能书漫阅读器**整合在同一套自适应跨端界面之中，并提供统一的追更库、观看/阅读断点、离线缓存与加密白名单云同步。
 
 - **统一包名 / Bundle ID**：`dev.omniverse.hub`
-- **当前正式版本**：`v1.0.01`
+- **当前正式版本**：`v1.1.00`
 
 ---
 

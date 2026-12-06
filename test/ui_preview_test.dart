@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:omniverse/app.dart';
 import 'package:omniverse/core/providers/app_providers.dart';
 import 'package:omniverse/core/storage/settings_repository.dart';
+import 'package:omniverse/core/theme/omni_theme.dart';
 import 'package:omniverse/core/widgets/poster_artwork.dart';
 
 /// 手机 / 平板 / 桌面三尺寸真实 UI 预览截图测试
@@ -43,11 +44,25 @@ Future<void> _loadRealFonts() async {
     final f = File(p);
     if (f.existsSync()) {
       final bytes = ByteData.sublistView(f.readAsBytesSync());
-      final robotoLoader = FontLoader('Roboto')..addFont(Future.value(bytes));
-      await robotoLoader.load();
+      // 同时注册为默认 Roboto 与主题声明的中文回退家族，
+      // 否则自定义 fontFamily 命不中中文字形，Golden 会出现豆腐块。
+      for (final family in {'Roboto', ...OmniTheme.fontFallback}) {
+        final loader = FontLoader(family)..addFont(Future.value(bytes));
+        await loader.load();
+      }
       break;
     }
   }
+
+  // 1.2 加载仓库内品牌字体，保证 Golden 使用的字体与应用运行时完全一致
+  try {
+    final brandBytes = await rootBundle.load(
+      'assets/fonts/AnthropicSerifWebText-Full.ttf',
+    );
+    final brandLoader = FontLoader(OmniTheme.fontFamily)
+      ..addFont(Future.value(brandBytes));
+    await brandLoader.load();
+  } catch (_) {}
 }
 
 Widget _wrapApp() {
